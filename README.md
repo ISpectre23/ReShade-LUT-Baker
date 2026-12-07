@@ -6,6 +6,8 @@
   </picture>
 </p>
 
+<p align="center"><i>What you see is what you bake.</i></p>
+
 ReShade LUT Baker is a ReShade add-on that bakes the color grading of the techniques you select into a 3D LUT. Set up your grading in ReShade, pick the techniques, and export a single LUT file that reproduces them.
 
 It exports standard `.cube` and PNG files, plus native LUTs for Monster Hunter Rise.
