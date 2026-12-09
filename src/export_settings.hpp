@@ -51,6 +51,7 @@ struct export_request
     std::filesystem::path directory;
     std::string filename;
     bool overwrite = false;
+    bool save_to_rehydrated = false;
 };
 
 struct export_estimate
@@ -67,7 +68,7 @@ struct export_estimate
 [[nodiscard]] std::uint32_t effective_lattice_size(const export_preferences &preferences) noexcept;
 [[nodiscard]] bool validate_output_filename(std::string_view value, std::string &normalized, std::string &error,
     output_format format = output_format::cube);
-[[nodiscard]] bool valid_rehydrated_filename(std::string_view filename) noexcept;
+[[nodiscard]] bool valid_rehydrated_filename(std::string_view filename, output_format format) noexcept;
 [[nodiscard]] std::string make_timestamped_filename(output_format format = output_format::cube);
 [[nodiscard]] std::filesystem::path make_unique_output_path(const std::filesystem::path &directory,
     const std::string &filename, output_format format = output_format::cube);

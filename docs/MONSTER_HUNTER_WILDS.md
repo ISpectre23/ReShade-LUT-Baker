@@ -1,10 +1,25 @@
-# Monster Hunter Wilds LUT format
+# Monster Hunter Wilds
+
+Wilds runs its LUT through the rest of its color processing, so a look made in ReShade cannot be copied into the game as it is. The add-on converts it for you, as long as you grade over the game's CommonHDR LUT, called Neutral here. The result loads like any other Wilds LUT: with Wilds Rehydrated, loose files in `natives`, a PAK or another mod. The add-on does not modify the game.
+
+## Usage
+
+1. **Show Neutral.** In Wilds Rehydrated, select **Neutral** under **Color grading**. With another method, choose **Monster Hunter Wilds**, select no techniques and press **Export Wilds Neutral**, then load that file. Other ways of making the game neutral, such as turning off its color correction, have not been compared with CommonHDR and may not match.
+2. **Set up the game.** Turn off HDR. Set minimum brightness to **0/20**, maximum brightness to **20/20** and middle brightness to **10/20**. These settings only matter while you grade. The brightness sliders work after the LUT, so players can use any brightness.
+3. **Grade and bake.** Set up your look in ReShade while Neutral is active. Select only your grading techniques and bake. The add-on always samples your grading at 64³ and converts it to the game's 33³ format. **Cancel export** also works while the file is being converted and checked.
+4. **Load it.** With **Save to Wilds Rehydrated** on, the file goes straight to the mod's custom LUT folder. Otherwise, copy it from `LUT_Bakes` to `natives\STM\wilds_rehydrated\custom_lut` in the game folder, or load it with your own method. In Wilds Rehydrated, press **Refresh custom LUTs** and select the new file. Turn off your ReShade grading so the look is not applied twice. Custom LUTs need REFramework's **Enable Loose File Loader** (LooseFileLoader section).
+
+**Save to Wilds Rehydrated** appears when the add-on finds the mod. The add-on carries its own copy of CommonHDR and the conversion data, so it does not need to unpack anything from the game. Inside Wilds, it warns when HDR is on. It cannot see which LUT is active or read the brightness sliders, so check those yourself.
+
+The conversion is very close, but not exact. The brightest highlights can come out slightly darker and extremely saturated colors can shift a little. See [Conversion](#conversion) for why.
+
+## Format reference
 
 The Wilds export writes TEX version 241106027. It uses the game's 33 × 33 × 33 map and event LUT profile, RGBA16F (16-bit float per channel), and GDeflate compression.
 
 The game also has a 32³ 8-bit neutral LUT with a different layout. This export does not write that one, and a Rise file is not compatible either.
 
-## File layout
+### File layout
 
 A 56-byte header, an 8-byte image header and the compressed data. All fields are little-endian.
 
@@ -27,7 +42,7 @@ A 56-byte header, an 8-byte image header and the compressed data. All fields are
 
 The file size varies with compression. The decompressed data is always 557,568 bytes.
 
-## Sample order
+### Sample order
 
 Red changes fastest, then green, then blue. Each row holds 33 pixels of 8 bytes, followed by 248 bytes of padding. Alpha is always 1.0. Graded exports zero the padding. Neutral exports preserve every original byte.
 
@@ -37,9 +52,7 @@ data_offset  = (blue * 33 + green) * 512 + red * 8
 pixel        = half(R), half(G), half(B), half(1.0)
 ```
 
-## Conversion
-
-Author the look in Wilds over CommonHDR (Neutral) in standard dynamic range (SDR). Set minimum brightness to 0/20, maximum brightness to 20/20 and middle brightness to 10/20.
+### Conversion
 
 Wilds applies this LUT before the rest of its color processing, so the file cannot simply store the ReShade grading. The add-on converts it with a model of how Wilds turns LUT values into screen colors. The model was measured in the game in SDR and is embedded in the add-on.
 
@@ -54,7 +67,7 @@ Some colors are out of reach, because the processing after the LUT limits what i
 
 GDeflate is lossless. Before saving, the add-on reads its temporary file back and checks that all 557,568 bytes match the conversion. The color checks against reference gradings are described in [BUILDING.md](../BUILDING.md).
 
-## References
+### References
 
 - [Microsoft DirectStorage GDeflate](https://github.com/microsoft/DirectStorage/tree/c53f1499d5f67a61b69a1a348d22dcd2b4cb4ede/GDeflate), the codec this add-on builds
 - [RE-Mesh-Editor TEX parser](https://github.com/NSACloud/RE-Mesh-Editor/blob/main/modules/tex/file_re_tex.py)

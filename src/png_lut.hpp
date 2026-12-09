@@ -23,5 +23,5 @@ struct png_rgb_image
 [[nodiscard]] bool write_png_lut_atomic(const std::filesystem::path &destination, std::uint32_t size,
     const std::vector<float4> &samples, png_layout layout, range_policy policy,
     const cube_metadata &metadata, quantization_metrics &metrics, std::string &error,
-    png_bit_depth depth = png_bit_depth::eight);
+    png_bit_depth depth = png_bit_depth::eight, bool overwrite = false);
 }

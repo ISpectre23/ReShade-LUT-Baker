@@ -144,6 +144,20 @@ int main()
     expect(original16.size() >= 33 && original16[24] == 16 && original16[25] == 2, "real Windows encoder preserves 16-bit RGB without alpha");
     expect(!write_png_lut_atomic(output16, 16, samples, png_layout::horizontal, range_policy::reject, metadata, metrics, error, png_bit_depth::sixteen) &&
         read_bytes(output16) == original16, "16-bit PNG never overwrites an existing file");
+
+    const HANDLE lock = CreateFileW(output.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    expect(lock != INVALID_HANDLE_VALUE, "open the existing PNG without delete sharing");
+    if (lock != INVALID_HANDLE_VALUE)
+    {
+        expect(!write_png_lut_atomic(output, 16, samples, png_layout::horizontal, range_policy::reject, metadata, metrics, error,
+            png_bit_depth::sixteen, true) && error.find("Unable to install output file") != std::string::npos,
+            "locked destination makes the final PNG rename fail");
+        CloseHandle(lock);
+        expect(read_bytes(output) == original, "failed PNG replacement preserves the original bytes");
+    }
+    expect(write_png_lut_atomic(output, 16, samples, png_layout::square, range_policy::reject, metadata, metrics, error,
+        png_bit_depth::sixteen, true) && original16 != original && read_bytes(output) == original16,
+        "confirmed replacement installs the complete new PNG");
     samples[0].r = -0.1f;
     const auto invalid_output = directory / "invalid.png";
     expect(!write_png_lut_atomic(invalid_output, 16, samples, png_layout::square, range_policy::reject, metadata, metrics, error) && !std::filesystem::exists(invalid_output), "failed range validation creates no file");

@@ -142,10 +142,13 @@ std::string make_timestamped_filename(const output_format format)
     return stream.str();
 }
 
-bool valid_rehydrated_filename(const std::string_view filename) noexcept
+bool valid_rehydrated_filename(const std::string_view filename, const output_format format) noexcept
 {
-    constexpr std::string_view suffix = ".241106027";
-    if (!ends_with(filename, ".tex.241106027") || filename.size() - suffix.size() > 180)
+    if (format != output_format::rise_tex && format != output_format::wilds_tex)
+        return false;
+    const std::string_view extension = output_extension(format);
+    // The limit counts the name through ".tex", before the version suffix.
+    if (filename.size() <= extension.size() || !ends_with(filename, extension) || filename.rfind('.') > 180)
         return false;
     const auto alnum_or_underscore = [](const char ch) {
         return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||

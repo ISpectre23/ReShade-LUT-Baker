@@ -8,7 +8,7 @@ floating-point target instead of a screenshot.
 
 Requirements
 ------------
-- 64-bit Windows.
+- Windows x64.
 - ReShade 6.8.0 or newer, with full add-on support.
 - Performance mode turned off when baking techniques.
 
@@ -44,8 +44,7 @@ Refresh reloads the technique list.
 
 The baker keeps unsaved shader parameters, technique states and order. It
 does not save your preset. While baking, settings are locked. Cancel export
-works until the file starts being written. For Wilds, it also works while
-the file is being converted and checked.
+works until the file starts being written.
 
 With nothing selected, the button exports an identity LUT (no color change)
 and reports how accurately the bake reproduced it.
@@ -70,33 +69,17 @@ PNG (.png)
 
 Monster Hunter Rise (.tex.28)
   Exports the game's native TEX v28 format at a fixed size of 32x32x32,
-  with 8 bits per channel. Use a suitable LUT manager or mod loader to
-  install it. The baker does not modify the game.
+  with 8 bits per channel. Grade over the game's neutral LUT, and read
+  its guide before baking for it.
 
 Monster Hunter Wilds (.tex.241106027)
   Converts your look to the game's own format: 33x33x33, 16-bit float.
-  The add-on always samples your grading at 64x64x64. Grade over the
-  game's CommonHDR LUT (Neutral), or the conversion will not match. The
-  result loads like any other Wilds LUT: with Wilds Rehydrated, loose
-  files in natives, a PAK or another mod.
-  1. Show Neutral. In Wilds Rehydrated, select Neutral under Color
-     grading. With another method, select no techniques, press Export
-     Wilds Neutral and load that file. Other ways of making the game
-     neutral, such as turning off its color correction, have not been
-     compared with CommonHDR and may not match.
-  2. Turn off HDR. Set minimum brightness to 0/20, maximum brightness to
-     20/20 and middle brightness to 10/20. This only matters while you
-     grade: the sliders work after the LUT, so players can use any
-     brightness.
-  3. Set up your look over Neutral, select only your grading techniques
-     and bake.
-  4. With Save to Wilds Rehydrated on, the file goes straight to the
-     mod's custom LUT folder. Otherwise copy it from LUT_Bakes to
-     natives\STM\wilds_rehydrated\custom_lut in the game folder, or
-     load it with your own method. In Wilds Rehydrated, press Refresh
-     custom LUTs and select the new file. Turn off your ReShade grading
-     so the look is not applied twice.
-  Save to Wilds Rehydrated appears when the add-on finds the mod.
+  Wilds needs a specific grading setup, so read its guide before baking
+  for it.
+
+The baker does not modify the game. The guides for each game, with how to
+grade, bake and load the LUT, are in the docs folder on GitHub:
+https://github.com/ISpectre23/ReShade-LUT-Baker/tree/main/docs
 
 PNG and Rise only store values in 0-1. Values outside that range are
 rejected unless you enable Clamp to 0-1, which clips them. The Result
@@ -105,10 +88,10 @@ section reports clipping when it occurs.
 
 Find and load your export
 -------------------------
-Files are written to LUT_Bakes inside ReShade's base folder. Use Open output
-folder in the add-on to find them. If a file with the same name exists, the
-baker adds a suffix such as _001. For Wilds, it asks first: Keep both adds
-the suffix and Replace file overwrites the old file.
+Files are written to LUT_Bakes inside ReShade's base folder. Use the Open
+button next to Folder to find them. If a file with the same name exists,
+the baker asks first: Keep both adds a suffix such as _001 and Replace file
+overwrites the old file.
 
 To apply an export, use a LUT reader or application that supports its
 format and size. No LUT loader is included in this package.
@@ -132,12 +115,6 @@ Time-dependent shader inputs are not frozen, and other add-ons can affect
 rendering. Compare the exported LUT with the original grading before
 relying on it.
 
-The Wilds conversion is very close, but not exact. The brightest
-highlights can come out slightly darker and extremely saturated colors
-can shift a little, because the game's processing after the LUT limits
-which colors it can produce. The conversion is calibrated for SDR. The
-LUT also applies in HDR, but it has not been matched there.
-
 
 Troubleshooting and removal
 ---------------------------
@@ -155,6 +132,9 @@ License and documentation
 -------------------------
 ReShade LUT Baker is source-available under MIT + Commons Clause.
 Published releases up to and including 1.1.0 remain under the MIT License.
-See LICENSE for the terms, third-party notices and name and logo policy.
+See LICENSE for the terms and third-party notices.
+The ReShade LUT Baker name and logo are not covered by this license. You may
+use them to refer or link to this project, but not to present a modified
+version as the original or to suggest that it is endorsed by the author.
 The full documentation is available at:
 https://github.com/ISpectre23/ReShade-LUT-Baker

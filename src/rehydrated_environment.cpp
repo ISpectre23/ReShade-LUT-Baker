@@ -1,4 +1,4 @@
-#include "wilds_environment.hpp"
+#include "rehydrated_environment.hpp"
 
 #include <Windows.h>
 
@@ -69,9 +69,41 @@ std::string vdf_path(std::string_view input)
     return output;
 }
 
-fs::path find_steam_wilds()
+struct rehydrated_game
 {
-    const auto steam = steam_path();
+    const wchar_t *executable;
+    const wchar_t *manifest;
+    const wchar_t *autorun;
+    const wchar_t *custom_luts;
+    const wchar_t *custom_directory;
+};
+
+const rehydrated_game *rehydrated_game_for(const lut_baker::output_format format)
+{
+    static constexpr rehydrated_game wilds {
+        L"MonsterHunterWilds.exe", L"appmanifest_2246340.acf", L"reframework/autorun/WildsRehydrated.lua",
+        L"reframework/autorun/WildsRehydrated/custom_luts.lua", L"natives/STM/wilds_rehydrated/custom_lut"
+    };
+    static constexpr rehydrated_game rise {
+        L"MonsterHunterRise.exe", L"appmanifest_1446780.acf", L"reframework/autorun/RiseRehydrated.lua",
+        L"reframework/autorun/RiseRehydrated/custom_luts.lua", L"natives/STM/rise_rehydrated/custom_lut"
+    };
+    switch (format)
+    {
+    case lut_baker::output_format::wilds_tex: return &wilds;
+    case lut_baker::output_format::rise_tex: return &rise;
+    default: return nullptr;
+    }
+}
+
+bool has_rehydrated_files(const rehydrated_game &game, const fs::path &directory)
+{
+    return !directory.empty() && regular_file(directory / game.executable) &&
+        regular_file(directory / game.autorun) && regular_file(directory / game.custom_luts);
+}
+
+fs::path find_steam_game(const rehydrated_game &game, const fs::path &steam)
+{
     if (steam.empty())
         return {};
     std::vector<fs::path> libraries { steam };
@@ -87,44 +119,69 @@ fs::path find_steam_wilds()
             libraries.push_back(candidate);
     }
     const std::regex directory(R"vdf("installdir"[ \t]+"([^"\\/\r\n]{1,255})")vdf");
+    fs::path installed_game;
     for (const auto &root : libraries)
     {
         const auto apps = root / L"steamapps";
-        const auto manifest = read_config(apps / L"appmanifest_2246340.acf");
+        const auto manifest = read_config(apps / game.manifest);
         std::smatch entry;
         if (!std::regex_search(manifest, entry, directory) || entry[1] == "." || entry[1] == "..")
             continue;
         const auto candidate = apps / L"common" / fs::u8path(entry[1].str());
-        if (lut_baker::has_wilds_rehydrated(candidate))
+        if (has_rehydrated_files(game, candidate))
             return candidate;
+        if (installed_game.empty() && regular_file(candidate / game.executable))
+            installed_game = candidate;
     }
-    return {};
+    return installed_game;
 }
 }
 
 namespace lut_baker
 {
-bool has_wilds_rehydrated(const fs::path &directory)
+bool has_rehydrated(const output_format format, const fs::path &directory)
 {
-    return !directory.empty() && regular_file(directory / L"MonsterHunterWilds.exe") &&
-        regular_file(directory / L"reframework/autorun/WildsRehydrated.lua") &&
-        regular_file(directory / L"reframework/autorun/WildsRehydrated/custom_luts.lua");
+    const auto *game = rehydrated_game_for(format);
+    return game != nullptr && has_rehydrated_files(*game, directory);
 }
 
-wilds_environment detect_wilds()
+bool show_rehydrated_destination(const output_format format, const rehydrated_environment &environment) noexcept
 {
-    wilds_environment result;
+    return (format == output_format::rise_tex || format == output_format::wilds_tex) &&
+        format == environment.format && !environment.rehydrated_directory.empty();
+}
+
+rehydrated_environment detect_rehydrated(const output_format format)
+{
+    const auto *game = rehydrated_game_for(format);
+    if (game == nullptr)
+        return {};
     const auto executable = host_image();
-    result.in_wilds = _wcsicmp(executable.filename().c_str(), L"MonsterHunterWilds.exe") == 0;
-    result.game_directory = result.in_wilds ? executable.parent_path() : find_steam_wilds();
-    if (has_wilds_rehydrated(result.game_directory))
-        result.rehydrated_directory = result.game_directory / L"natives/STM/wilds_rehydrated/custom_lut";
+    const bool in_game = _wcsicmp(executable.filename().c_str(), game->executable) == 0;
+    return detect_rehydrated(format, executable, in_game ? fs::path {} : steam_path());
+}
+
+rehydrated_environment detect_rehydrated(const output_format format, const fs::path &executable, const fs::path &steam)
+{
+    rehydrated_environment result;
+    const auto *game = rehydrated_game_for(format);
+    if (game == nullptr)
+        return result;
+    result.format = format;
+    result.in_game = _wcsicmp(executable.filename().c_str(), game->executable) == 0;
+    result.game_directory = result.in_game ? executable.parent_path() : find_steam_game(*game, steam);
+    result.game_directory.make_preferred();
+    if (has_rehydrated_files(*game, result.game_directory))
+    {
+        result.rehydrated_directory = result.game_directory / game->custom_directory;
+        result.rehydrated_directory.make_preferred();
+    }
     return result;
 }
 
-std::string wilds_authoring_warning(const wilds_environment &environment, const bool hdr_output)
+std::string wilds_authoring_warning(const rehydrated_environment &environment, const bool hdr_output)
 {
-    if (!environment.in_wilds)
+    if (environment.format != output_format::wilds_tex || !environment.in_game)
         return {};
 
     wchar_t hdr[16] {};

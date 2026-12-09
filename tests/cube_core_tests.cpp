@@ -171,8 +171,11 @@ int main()
     non_finite[7].g = std::numeric_limits<float>::quiet_NaN();
     expect(!lut_baker::write_cube_atomic(test_directory / "invalid.cube", 64, non_finite, metadata, false, error), "CUBE writer rejects non-finite samples");
 
-    std::ifstream stream(output);
-    std::string contents((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+    const auto read_output = [&output] {
+        std::ifstream stream(output, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+    };
+    const auto contents = read_output();
     expect(contents.find("LUT_3D_SIZE 64") != std::string::npos, "CUBE size header");
     expect(contents.find("DOMAIN_MIN 0.0 0.0 0.0") != std::string::npos, "CUBE domain header");
 
@@ -198,6 +201,15 @@ int main()
             same_float_bits(parsed[index].b, round_trip_samples[index].b);
     }
     expect(every_written_float_round_trips, "max_digits10 CUBE rows round trip every binary32 RGB value");
+    round_trip_stream.close();
+
+    expect(!lut_baker::write_cube_atomic(output, 64, non_finite, metadata, true, error) && read_output() == contents,
+        "failed CUBE replacement preserves the original bytes");
+    expect(lut_baker::write_cube_atomic(output, 2, round_trip_samples, metadata, true, error), "confirmed CUBE replacement succeeds");
+    std::ifstream reference(round_trip_output, std::ios::binary);
+    const std::string replacement((std::istreambuf_iterator<char>(reference)), std::istreambuf_iterator<char>());
+    expect(replacement != contents && read_output() == replacement, "confirmed replacement installs the complete new CUBE");
+    reference.close();
 
     std::filesystem::remove_all(test_directory, ignored);
     if (s_failures == 0)

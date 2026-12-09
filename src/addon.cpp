@@ -9,7 +9,7 @@
 #include "technique_catalog.hpp"
 #include "technique_preparation.hpp"
 #include "version.hpp"
-#include "wilds_environment.hpp"
+#include "rehydrated_environment.hpp"
 #include "wilds_export.hpp"
 #include "wilds_tex.hpp"
 
@@ -144,8 +144,9 @@ struct runtime_state
     std::array<char, 160> output_filename {};
     std::array<char, 96> technique_filter {};
     lut_baker::export_preferences preferences;
-    std::optional<lut_baker::wilds_environment> wilds_environment;
+    lut_baker::rehydrated_environment rehydrated;
     bool install_wilds_lut = false;
+    bool install_rise_lut = false;
     std::optional<lut_baker::export_request> pending_overwrite;
 
     operation_phase phase = operation_phase::ready;
@@ -307,7 +308,9 @@ std::filesystem::path reshade_base_path()
 
 std::filesystem::path output_directory()
 {
-    return reshade_base_path() / "LUT_Bakes";
+    auto directory = reshade_base_path() / "LUT_Bakes";
+    directory.make_preferred();
+    return directory;
 }
 
 bool refresh_catalog(runtime_state &state)
@@ -992,14 +995,15 @@ export_result execute_export_job(export_job job) noexcept
         switch (job.request.format)
         {
         case lut_baker::output_format::cube:
-            written = lut_baker::write_cube_atomic(result.output, job.request.lattice_size, job.samples, job.metadata, false, error);
+            written = lut_baker::write_cube_atomic(result.output, job.request.lattice_size, job.samples, job.metadata, job.request.overwrite, error);
             break;
         case lut_baker::output_format::rise_tex:
-            written = lut_baker::write_rise_tex_atomic(result.output, job.request.lattice_size, job.samples, job.request.range, result.quantized_metrics, error);
+            written = lut_baker::write_rise_tex_atomic(result.output, job.request.lattice_size, job.samples, job.request.range,
+                result.quantized_metrics, error, job.request.overwrite);
             break;
         case lut_baker::output_format::png:
             written = lut_baker::write_png_lut_atomic(result.output, job.request.lattice_size, job.samples,
-                job.request.png_distribution, job.request.range, job.metadata, result.quantized_metrics, error, job.request.png_depth);
+                job.request.png_distribution, job.request.range, job.metadata, result.quantized_metrics, error, job.request.png_depth, job.request.overwrite);
             break;
         case lut_baker::output_format::wilds_tex:
         {
@@ -1028,6 +1032,12 @@ export_result execute_export_job(export_job job) noexcept
                      << " RGB value(s) in " << result.quantized_metrics.clipped_samples << " sample(s). Original range: ["
                      << result.quantized_metrics.source_minimum << ", " << result.quantized_metrics.source_maximum << "].";
             result.warning += clipping.str();
+        }
+        if (job.request.format == lut_baker::output_format::rise_tex && job.request.save_to_rehydrated && job.request.overwrite)
+        {
+            if (!result.warning.empty())
+                result.warning += "\n";
+            result.warning += "Restart Rise to load the new version. Refresh custom LUTs does not reload a file the game already loaded.";
         }
         result.success = true;
     }
@@ -1519,8 +1529,8 @@ void begin_export(runtime_state &state, lut_baker::export_request request)
     state.requested = state.selected;
     state.request_preset = state.requested.empty() ? std::string() : current_preset_path(state.runtime);
     state.request_warning.clear();
-    if (request.format == lut_baker::output_format::wilds_tex && state.wilds_environment && !state.requested.empty())
-        state.request_warning = lut_baker::wilds_authoring_warning(*state.wilds_environment, is_hdr_output(state.source_buffer));
+    if (request.format == lut_baker::output_format::wilds_tex && !state.requested.empty())
+        state.request_warning = lut_baker::wilds_authoring_warning(state.rehydrated, is_hdr_output(state.source_buffer));
 
     state.request = std::move(request);
     state.export_pending = true;
@@ -2086,15 +2096,21 @@ void set_output_format(runtime_state &state, const lut_baker::output_format next
         std::copy(filename.begin(), filename.end(), state.output_filename.begin());
     }
     state.preferences.format = next;
-    if (next == lut_baker::output_format::wilds_tex)
-        state.wilds_environment = lut_baker::detect_wilds();
+    if (next == lut_baker::output_format::wilds_tex || next == lut_baker::output_format::rise_tex)
+        state.rehydrated = lut_baker::detect_rehydrated(next);
+}
+
+bool saving_to_rehydrated(const runtime_state &state)
+{
+    const auto format = state.preferences.format;
+    return lut_baker::show_rehydrated_destination(format, state.rehydrated) &&
+        (format == lut_baker::output_format::rise_tex ? state.install_rise_lut : state.install_wilds_lut);
 }
 
 std::filesystem::path selected_output_directory(const runtime_state &state)
 {
-    if (state.preferences.format == lut_baker::output_format::wilds_tex && state.install_wilds_lut &&
-        state.wilds_environment && !state.wilds_environment->rehydrated_directory.empty())
-        return state.wilds_environment->rehydrated_directory;
+    if (saving_to_rehydrated(state))
+        return state.rehydrated.rehydrated_directory;
     return output_directory();
 }
 
@@ -2316,11 +2332,14 @@ void draw_output_settings(runtime_state &state)
         ImGui::PopStyleColor();
     }
 
-    if (is_wilds && state.wilds_environment && !state.wilds_environment->rehydrated_directory.empty())
+    if (lut_baker::show_rehydrated_destination(state.preferences.format, state.rehydrated))
     {
         field_label("Destination");
-        ImGui::Checkbox("Save to Wilds Rehydrated", &state.install_wilds_lut);
-        ImGui::SetItemTooltip("Save to the mod's custom LUT folder. In Wilds Rehydrated, refresh the list and select the file to apply it.");
+        ImGui::Checkbox(is_wilds ? "Save to Wilds Rehydrated" : "Save to Rise Rehydrated",
+            is_wilds ? &state.install_wilds_lut : &state.install_rise_lut);
+        ImGui::SetItemTooltip("%s", is_wilds
+            ? "Save to the mod's custom LUT folder. In Wilds Rehydrated, refresh the list and select the file to apply it."
+            : "Save to the mod's custom LUT folder. In Rise Rehydrated, refresh the list and select the file to apply it.");
     }
     const std::filesystem::path directory = selected_output_directory(state);
     std::error_code exists_error;
@@ -2335,6 +2354,8 @@ void draw_output_settings(runtime_state &state)
     ImGui::TextDisabled("%s", directory.u8string().c_str());
 }
 
+constexpr char overwrite_popup_title[] = "File already exists";
+
 void queue_export_from_overlay(runtime_state &state)
 {
     lut_baker::export_request request;
@@ -2342,17 +2363,12 @@ void queue_export_from_overlay(runtime_state &state)
     const auto directory = selected_output_directory(state);
     if (lut_baker::snapshot_export_request(state.preferences, state.output_filename.data(), directory, request, error))
     {
-        if (request.format != lut_baker::output_format::wilds_tex)
-        {
-            begin_export(state, std::move(request));
-            return;
-        }
-        const bool install = state.install_wilds_lut && state.wilds_environment &&
-            directory == state.wilds_environment->rehydrated_directory;
-        if (install && !lut_baker::has_wilds_rehydrated(state.wilds_environment->game_directory))
-            error = "Wilds Rehydrated is no longer detected. Choose the normal output folder or reinstall the mod.";
-        else if (install && !lut_baker::valid_rehydrated_filename(request.filename))
-            error = "Wilds Rehydrated cannot list that file name. Start it with a letter, digit or underscore. Use only English letters, digits, spaces, underscores, periods and hyphens.";
+        request.save_to_rehydrated = saving_to_rehydrated(state);
+        const char *const game = request.format == lut_baker::output_format::rise_tex ? "Rise" : "Wilds";
+        if (request.save_to_rehydrated && !lut_baker::has_rehydrated(request.format, state.rehydrated.game_directory))
+            error = std::string(game) + " Rehydrated is no longer detected. Choose the normal output folder or reinstall the mod.";
+        else if (request.save_to_rehydrated && !lut_baker::valid_rehydrated_filename(request.filename, request.format))
+            error = std::string(game) + " Rehydrated cannot list that file name. Start it with a letter, digit or underscore. Use only English letters, digits, spaces, underscores, periods and hyphens.";
         else
         {
             std::error_code file_error;
@@ -2362,8 +2378,8 @@ void queue_export_from_overlay(runtime_state &state)
             {
                 if (exists && std::filesystem::is_regular_file(path, file_error) && !file_error)
                 {
+                    ImGui::OpenPopup(overwrite_popup_title);
                     state.pending_overwrite = std::move(request);
-                    ImGui::OpenPopup("Wilds LUT already exists");
                     return;
                 }
                 if (!file_error)
@@ -2372,7 +2388,7 @@ void queue_export_from_overlay(runtime_state &state)
                     return;
                 }
             }
-            error = "Could not check the Wilds output file. Check access to the output folder and try again.";
+            error = "Could not check the output file. Check access to the output folder and try again.";
         }
     }
     state.phase = operation_phase::error;
@@ -2381,31 +2397,27 @@ void queue_export_from_overlay(runtime_state &state)
     log_message(reshade::log::level::error, error);
 }
 
-void draw_wilds_overwrite(runtime_state &state)
+void draw_overwrite_popup(runtime_state &state)
 {
-    if (!state.pending_overwrite || !ImGui::BeginPopupModal("Wilds LUT already exists", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+    if (!state.pending_overwrite ||
+        !ImGui::BeginPopupModal(overwrite_popup_title, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         return;
     const auto &request = *state.pending_overwrite;
     ImGui::TextUnformatted("This file already exists:");
     ImGui::TextWrapped("%s", (request.directory / std::filesystem::u8path(request.filename)).u8string().c_str());
-    if (ImGui::Button("Keep both"))
-    {
-        begin_export(state, std::move(*state.pending_overwrite));
-        state.pending_overwrite.reset();
-        ImGui::CloseCurrentPopup();
-    }
+    const bool keep_both = ImGui::Button("Keep both");
     ImGui::SetItemDefaultFocus();
     ImGui::SameLine();
-    if (ImGui::Button("Replace file"))
-    {
-        state.pending_overwrite->overwrite = true;
-        begin_export(state, std::move(*state.pending_overwrite));
-        state.pending_overwrite.reset();
-        ImGui::CloseCurrentPopup();
-    }
+    const bool replace = ImGui::Button("Replace file");
     ImGui::SameLine();
-    if (ImGui::Button("Cancel"))
+    const bool cancel = ImGui::Button("Cancel");
+    if (keep_both || replace || cancel)
     {
+        if (!cancel)
+        {
+            state.pending_overwrite->overwrite = replace;
+            begin_export(state, std::move(*state.pending_overwrite));
+        }
         state.pending_overwrite.reset();
         ImGui::CloseCurrentPopup();
     }
@@ -2444,7 +2456,7 @@ void draw_export_button(runtime_state &state)
     else if (state.selected.empty())
         ImGui::SetItemTooltip("%s", wilds ? "Nothing is selected: exports the game's CommonHDR LUT (Neutral) to grade over, for loaders that do not include it. Wilds Rehydrated already lists it as Neutral." :
             "Nothing is selected: exports an identity LUT (no color change) and verifies that the GPU reproduces it within floating-point tolerance.");
-    draw_wilds_overwrite(state);
+    draw_overwrite_popup(state);
 }
 
 void draw_progress(runtime_state &state)

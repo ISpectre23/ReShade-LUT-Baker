@@ -109,6 +109,8 @@ add_library(reshade_lut_core STATIC
   src/export_settings.hpp
   src/png_lut.cpp
   src/png_lut.hpp
+  src/rehydrated_environment.cpp
+  src/rehydrated_environment.hpp
   src/rise_tex.cpp
   src/rise_tex.hpp
   src/runtime_settings.cpp
@@ -123,12 +125,11 @@ target_compile_features(reshade_lut_core PUBLIC cxx_std_17)
 target_include_directories(reshade_lut_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_definitions(reshade_lut_core PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_include_directories(reshade_lut_core PRIVATE "${GDEFLATE_ROOT}/GDeflate/3rdparty/libdeflate")
-target_link_libraries(reshade_lut_core PUBLIC windowscodecs ole32 PRIVATE GDeflate)
+target_link_libraries(reshade_lut_core PUBLIC windowscodecs ole32 PRIVATE GDeflate advapi32)
 
 add_library(ReShadeLUTBaker SHARED
   src/addon.cpp
   src/version.hpp
-  src/wilds_environment.cpp
   "${WILDS_RESOURCES}"
 )
 add_dependencies(ReShadeLUTBaker verify_wilds_data)
@@ -137,7 +138,7 @@ target_include_directories(ReShadeLUTBaker PRIVATE
   "${IMGUI_ROOT}"
   "${CMAKE_CURRENT_SOURCE_DIR}/src"
 )
-target_link_libraries(ReShadeLUTBaker PRIVATE reshade_lut_core shell32 advapi32)
+target_link_libraries(ReShadeLUTBaker PRIVATE reshade_lut_core shell32)
 target_compile_definitions(ReShadeLUTBaker PRIVATE
   WIN32_LEAN_AND_MEAN
   NOMINMAX
@@ -186,7 +187,7 @@ if(BUILD_TESTING)
   endif()
   add_test(NAME rise_tex_tests COMMAND rise_tex_tests)
 
-  foreach(test_name IN ITEMS export_formats_tests png_lut_tests technique_preparation_tests runtime_settings_tests wilds_tex_tests)
+  foreach(test_name IN ITEMS export_formats_tests png_lut_tests technique_preparation_tests runtime_settings_tests wilds_tex_tests rehydrated_environment_tests)
     add_executable(${test_name} "tests/${test_name}.cpp")
     target_link_libraries(${test_name} PRIVATE reshade_lut_core)
     target_compile_definitions(${test_name} PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)

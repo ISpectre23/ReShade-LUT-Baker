@@ -304,14 +304,14 @@ bool encode_png(const png_rgb_image &image, const std::string &software, std::ve
 bool write_png_lut_atomic(const std::filesystem::path &destination, const std::uint32_t size,
     const std::vector<float4> &samples, const png_layout layout, const range_policy policy,
     const cube_metadata &metadata, quantization_metrics &metrics, std::string &error,
-    const png_bit_depth depth)
+    const png_bit_depth depth, const bool overwrite)
 {
     png_rgb_image image;
     std::vector<std::uint8_t> bytes;
     if (!prepare_png_lut(size, samples, layout, policy, image, metrics, error, depth) ||
         !encode_png(image, "ReShade LUT Baker " + metadata.exporter_version, bytes, error))
         return false;
-    return write_file_atomic(destination, false, [&bytes](std::ostream &output, std::string &) {
+    return write_file_atomic(destination, overwrite, [&bytes](std::ostream &output, std::string &) {
         output.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         return true;
     }, error);

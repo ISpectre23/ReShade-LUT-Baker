@@ -114,11 +114,19 @@ int main()
                     "a filename cannot retain another supported format's suffix");
         }
     }
-    expect(valid_rehydrated_filename("Real Grade-2.tex.241106027") &&
-        valid_rehydrated_filename("_test.tex.241106027"), "Wilds Rehydrated accepts supported basenames");
-    expect(!valid_rehydrated_filename("!LUT.tex.241106027") && !valid_rehydrated_filename("grade#.tex.241106027") &&
-        !valid_rehydrated_filename("folder/lut.tex.241106027") && !valid_rehydrated_filename("old.tex.28"),
-        "Wilds Rehydrated rejects names it cannot list");
+    for (const auto game_format : { output_format::rise_tex, output_format::wilds_tex })
+    {
+        const std::string extension = output_extension(game_format);
+        for (const auto *name : { "Real Grade-2", "_test", "1.Grade" })
+            expect(valid_rehydrated_filename(name + extension, game_format), "Rehydrated accepts supported basenames");
+        for (const auto *name : { "!LUT", "grade#", "folder/lut", "folder\\lut", "grade..bak", "grade$",
+            "grade<", "grade>", "grade\"", "grade|", "grade?", "grade*", "grade:", "grade\n" })
+            expect(!valid_rehydrated_filename(name + extension, game_format), "Rehydrated rejects names it cannot list");
+        expect(!valid_rehydrated_filename(extension, game_format), "Rehydrated requires a basename");
+    }
+    expect(!valid_rehydrated_filename("old.tex.28", output_format::wilds_tex) &&
+        !valid_rehydrated_filename("old.tex.241106027", output_format::rise_tex) &&
+        !valid_rehydrated_filename("old.cube", output_format::cube), "Rehydrated requires the matching native extension");
     export_estimate estimate;
     expect(estimate_export(wilds_snapshot, estimate, error) && estimate.samples == 262144 &&
         estimate.float_buffer_bytes == 4194304 && estimate.file_bytes == wilds_file_budget,

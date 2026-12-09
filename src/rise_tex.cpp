@@ -89,12 +89,12 @@ bool serialize_rise_tex(const std::uint32_t size, const std::vector<float4> &sam
 }
 
 bool write_rise_tex_atomic(const std::filesystem::path &destination, const std::uint32_t size,
-    const std::vector<float4> &samples, const range_policy policy, rise_export_metrics &metrics, std::string &error)
+    const std::vector<float4> &samples, const range_policy policy, rise_export_metrics &metrics, std::string &error, const bool overwrite)
 {
     std::vector<std::uint8_t> bytes;
     if (!serialize_rise_tex(size, samples, policy, bytes, metrics, error))
         return false;
-    return write_file_atomic(destination, false, [&bytes](std::ostream &stream, std::string &) {
+    return write_file_atomic(destination, overwrite, [&bytes](std::ostream &stream, std::string &) {
         stream.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         return true;
     }, error);

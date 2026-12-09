@@ -196,6 +196,16 @@ int main()
     const auto existing = read_bytes(output);
     expect(existing.size() == rise_file_size, "actual binary file byte count");
     expect(!write_rise_tex_atomic(output, 32, exchanged, range_policy::reject, metrics, error) && read_bytes(output) == existing, "existing TEX is never overwritten");
+    const auto custom_path = directory / "natives/STM/rise_rehydrated/custom_lut/identity.tex.28";
+    expect(write_rise_tex_atomic(custom_path, 32, identity, range_policy::reject, metrics, error) &&
+        read_bytes(custom_path) == existing, "first Rise export creates the missing custom LUT folder");
+    std::vector<std::uint8_t> expected_replacement;
+    expect(serialize_rise_tex(32, exchanged, range_policy::reject, expected_replacement, metrics, error) &&
+        expected_replacement != existing, "replacement grade differs from the original");
+    expect(write_rise_tex_atomic(custom_path, 32, exchanged, range_policy::reject, metrics, error, true) &&
+        read_bytes(custom_path) == expected_replacement, "confirmed replacement writes a complete native Rise TEX");
+    expect(!write_rise_tex_atomic(custom_path, 64, identity, range_policy::reject, metrics, error, true) &&
+        read_bytes(custom_path) == expected_replacement, "invalid replacement preserves the existing LUT");
     const auto race_output = directory / "race.tex.28";
     expect(!write_file_atomic(race_output, false, [&race_output](std::ostream &stream, std::string &) {
         stream << "new";
