@@ -1,6 +1,6 @@
 # Monster Hunter Rise
 
-The add-on exports Rise's native LUT format. Grade over the game's neutral LUT, called Neutral here. The result loads like any other Rise LUT: with Rise Rehydrated, loose files in `natives`, a PAK or another mod. The add-on does not modify the game.
+The add-on exports Rise's native LUT format. Grade over the game's neutral LUT, called Neutral here. The result loads like any other Rise LUT: with [Rise Rehydrated](https://www.nexusmods.com/monsterhunterrise/mods/3993), loose files in `natives`, a PAK or another mod. The add-on does not modify the game.
 
 ## Usage
 

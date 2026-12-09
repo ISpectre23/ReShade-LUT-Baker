@@ -116,4 +116,4 @@ Use an empty folder with about 150 MiB free. Existing files are never overwritte
 7. Bake a technique that was never enabled, with unsaved parameter changes. Parameters, states and order must be restored, and the preset file must not change.
 8. Cancel during shader compilation. No file may be written and the bake must not restart on its own.
 9. In Performance mode, a technique bake must be rejected and an identity export must still work.
-10. Load and compare the exports with the original grading. For Wilds, use the authoring settings from the README and compare day and night scenes in Wilds Rehydrated.
+10. Load and compare the exports with the original grading. For Wilds, use the authoring settings from [docs/MONSTER_HUNTER_WILDS.md](docs/MONSTER_HUNTER_WILDS.md) and compare day and night scenes in [Wilds Rehydrated](https://www.nexusmods.com/monsterhunterwilds/mods/50).
