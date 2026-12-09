@@ -1,0 +1,3 @@
+# The regression manifest hashes the exact fixture bytes.
+/tests/wilds/fixtures/*.cube -text
+/tests/wilds/fixtures/*.json -text

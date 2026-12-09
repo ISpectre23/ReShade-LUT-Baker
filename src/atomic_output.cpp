@@ -30,14 +30,15 @@ struct owned_temporary
 namespace lut_baker
 {
 bool write_file_atomic(const std::filesystem::path &destination, const bool overwrite,
-    const std::function<bool(std::ostream &, std::string &)> &serialize, std::string &error)
+    const std::function<bool(std::ostream &, std::string &)> &serialize, std::string &error,
+    const std::function<bool(const std::filesystem::path &, std::string &)> &before_publish)
 {
     std::error_code filesystem_error;
     if (!destination.parent_path().empty())
         std::filesystem::create_directories(destination.parent_path(), filesystem_error);
     if (filesystem_error)
     {
-        error = "Unable to create the LUT_Bakes output directory: " + filesystem_error.message();
+        error = "Unable to create the LUT output directory: " + filesystem_error.message();
         return false;
     }
     const bool exists = std::filesystem::exists(destination, filesystem_error);
@@ -102,6 +103,9 @@ bool write_file_atomic(const std::filesystem::path &destination, const bool over
         error = "The LUT file could not be closed cleanly.";
         return false;
     }
+
+    if (before_publish && !before_publish(temporary.path, error))
+        return false;
 
     // A same-directory rename publishes the complete file. Without replacement,
     // it also rejects destinations created after the initial existence check.

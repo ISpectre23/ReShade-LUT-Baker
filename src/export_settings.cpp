@@ -1,4 +1,5 @@
 #include "export_settings.hpp"
+#include "wilds_tex.hpp"
 
 #include <Windows.h>
 
@@ -28,11 +29,15 @@ namespace lut_baker
 {
 const char *output_extension(const output_format format) noexcept
 {
+    if (format == output_format::wilds_tex)
+        return ".tex.241106027";
     return format == output_format::png ? ".png" : format == output_format::rise_tex ? ".tex.28" : ".cube";
 }
 
 const char *output_format_name(const output_format format) noexcept
 {
+    if (format == output_format::wilds_tex)
+        return "Monster Hunter Wilds TEX";
     return format == output_format::png ? "PNG" : format == output_format::rise_tex ? "Monster Hunter Rise TEX" : "CUBE";
 }
 
@@ -40,6 +45,8 @@ std::uint32_t effective_lattice_size(const export_preferences &preferences) noex
 {
     if (preferences.format == output_format::rise_tex)
         return 32;
+    if (preferences.format == output_format::wilds_tex)
+        return wilds_bake_size;
     if (preferences.format == output_format::png)
         return preferences.png_size;
     return preferences.cube_custom
@@ -98,7 +105,7 @@ bool validate_output_filename(const std::string_view value, std::string &normali
         return false;
     }
     const auto basename = normalized.substr(0, normalized.size() - suffix.size());
-    for (const char *const other_suffix : { ".cube", ".png", ".tex.28" })
+    for (const char *const other_suffix : { ".cube", ".png", ".tex.28", ".tex.241106027" })
     {
         if (suffix != other_suffix && ends_with(basename, other_suffix))
         {
@@ -133,6 +140,21 @@ std::string make_timestamped_filename(const output_format format)
     std::ostringstream stream;
     stream << "ReShade_LUT_" << std::put_time(&local, "%Y%m%d_%H%M%S") << output_extension(format);
     return stream.str();
+}
+
+bool valid_rehydrated_filename(const std::string_view filename) noexcept
+{
+    constexpr std::string_view suffix = ".241106027";
+    if (!ends_with(filename, ".tex.241106027") || filename.size() - suffix.size() > 180)
+        return false;
+    const auto alnum_or_underscore = [](const char ch) {
+        return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
+            (ch >= '0' && ch <= '9') || ch == '_';
+    };
+    return alnum_or_underscore(filename.front()) && filename.find("..") == std::string_view::npos &&
+        std::all_of(filename.begin(), filename.end(), [&](const char ch) {
+            return alnum_or_underscore(ch) || ch == ' ' || ch == '.' || ch == '-';
+        });
 }
 
 std::filesystem::path make_unique_output_path(const std::filesystem::path &directory, const std::string &filename,
@@ -196,11 +218,13 @@ bool snapshot_export_request(const export_preferences &preferences, const std::s
 bool validate_export_preferences(const export_preferences &preferences, std::string &error)
 {
     if (preferences.format != output_format::cube && preferences.format != output_format::rise_tex &&
-        preferences.format != output_format::png)
+        preferences.format != output_format::png && preferences.format != output_format::wilds_tex)
     {
-        error = "Unknown export format. Choose CUBE, PNG or Monster Hunter Rise.";
+        error = "Unknown export format. Choose CUBE, PNG, Monster Hunter Rise or Monster Hunter Wilds.";
         return false;
     }
+    if (preferences.format == output_format::wilds_tex)
+        return true;
     if (preferences.format == output_format::cube)
     {
         if (preferences.cube_custom ? preferences.custom_cube_size < 2 || preferences.custom_cube_size > 128 : !preset_size(preferences.cube_size))
@@ -240,6 +264,11 @@ bool validate_export_preferences(const export_preferences &preferences, std::str
 bool estimate_export(const export_request &request, export_estimate &estimate, std::string &error)
 {
     estimate = {};
+    if (request.format == output_format::wilds_tex && request.lattice_size != wilds_bake_size)
+    {
+        error = "Wilds exports require a 64x64x64 bake. No bake was started. Start a new Wilds export.";
+        return false;
+    }
     if (!valid_lut_size(request.lattice_size))
     {
         error = "Export size must be from 2 to 128. No bake was started.";
@@ -258,6 +287,9 @@ bool estimate_export(const export_request &request, export_estimate &estimate, s
         if (request.lattice_size != 32)
             break;
         estimate.file_bytes = 56 + estimate.samples * 4;
+        return true;
+    case output_format::wilds_tex:
+        estimate.file_bytes = wilds_file_budget;
         return true;
     case output_format::png:
         if (!valid_png_bit_depth(request.png_depth))

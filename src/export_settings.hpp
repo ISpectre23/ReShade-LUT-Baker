@@ -7,7 +7,7 @@
 
 namespace lut_baker
 {
-enum class output_format { cube, rise_tex, png };
+enum class output_format { cube, rise_tex, png, wilds_tex };
 enum class range_policy { reject, clamp };
 enum class png_layout { horizontal, square };
 enum class png_bit_depth { eight = 8, sixteen = 16 };
@@ -19,6 +19,7 @@ enum class png_bit_depth { eight = 8, sixteen = 16 };
 
 inline constexpr std::uint32_t minimum_lut_size = 2;
 inline constexpr std::uint32_t maximum_lut_size = 128;
+inline constexpr std::uint32_t wilds_bake_size = 64;
 
 [[nodiscard]] constexpr bool valid_lut_size(const std::uint32_t size) noexcept
 {
@@ -49,6 +50,7 @@ struct export_request
     png_bit_depth png_depth = png_bit_depth::eight;
     std::filesystem::path directory;
     std::string filename;
+    bool overwrite = false;
 };
 
 struct export_estimate
@@ -65,6 +67,7 @@ struct export_estimate
 [[nodiscard]] std::uint32_t effective_lattice_size(const export_preferences &preferences) noexcept;
 [[nodiscard]] bool validate_output_filename(std::string_view value, std::string &normalized, std::string &error,
     output_format format = output_format::cube);
+[[nodiscard]] bool valid_rehydrated_filename(std::string_view filename) noexcept;
 [[nodiscard]] std::string make_timestamped_filename(output_format format = output_format::cube);
 [[nodiscard]] std::filesystem::path make_unique_output_path(const std::filesystem::path &directory,
     const std::string &filename, output_format format = output_format::cube);

@@ -10,18 +10,18 @@
 
 ReShade LUT Baker is a ReShade add-on that bakes the color grading of the techniques you select into a 3D LUT. Set up your grading in ReShade, pick the techniques, and export a single LUT file that reproduces them.
 
-It exports standard `.cube` and PNG files, plus native LUTs for Monster Hunter Rise.
+It exports standard `.cube` and PNG files, plus native LUTs for Monster Hunter Rise and Monster Hunter Wilds.
 
 The bake runs the techniques on a neutral color grid in floating point, in ReShade's real execution order. It replaces the usual manual workflow (neutral LUT, screenshot, external converter) and its 8-bit limit with a direct floating-point export. Your preset is never saved or changed.
 
 ## Features
 
-- Exports CUBE, PNG and Monster Hunter Rise (`.tex.28`) LUTs.
+- Exports CUBE, PNG, Monster Hunter Rise (`.tex.28`) and Monster Hunter Wilds (`.tex.241106027`) LUTs.
 - Bakes several techniques together, in the order ReShade runs them.
 - Bakes disabled techniques too, without leaving them enabled.
 - Keeps unsaved shader parameters, technique states and order intact during the bake.
 - Bakes in 32-bit float when the renderer allows it, with 16-bit float as a fallback.
-- Never overwrites an existing export.
+- Never overwrites an existing file without asking.
 - Includes a GPU identity test and offline validation tools.
 
 ## What can be baked
@@ -66,19 +66,20 @@ If it is missing, check `ReShade.log` and make sure your ReShade build supports 
 
 **Select active** selects exactly the techniques that are enabled in ReShade. **Clear** deselects everything, and **Refresh** reloads the list.
 
-While a bake runs, the settings are locked and a progress bar shows the current step. **Cancel export** stops the bake without writing a file, and is available until the file starts being written. When it finishes, the **Result** section shows the file, any warnings and the validation metrics.
+While a bake runs, the settings are locked and a progress bar shows the current step. **Cancel export** works until the file starts being written. For Wilds, it also works while the file is being converted and checked. The **Result** section shows the file, any warnings and the available checks.
 
 With nothing selected, the button exports an identity LUT (no color change) and reports how exactly the GPU reproduced it. Use it to test a new setup.
 
 ## Output formats
 
-Files are written to `\LUT_Bakes` inside ReShade's base folder. If the name already exists, a suffix such as `_001` is added.
+Files are written to `LUT_Bakes` inside ReShade's base folder by default. If the name already exists, the baker adds a suffix such as `_001`. For Wilds, it asks first: **Keep both** adds the suffix and **Replace file** overwrites the old file.
 
 | Format | LUT size | Precision | Values outside 0-1 |
 | --- | --- | --- | --- |
 | CUBE (`.cube`) | 16³, 32³, 64³ (default), 128³ or custom from 2 to 128 | Float | Kept |
 | PNG (`.png`) | 16³, 32³, 64³ or 128³ | 8-bit (default) or 16-bit | Rejected, or clamped with **Clamp to 0-1** |
 | Monster Hunter Rise (`.tex.28`) | 32³, fixed | 8-bit | Rejected, or clamped with **Clamp to 0-1** |
+| Monster Hunter Wilds (`.tex.241106027`) | 33³, fixed | 16-bit float | Clamped to 0-1 during conversion |
 
 The size is the number of points per color axis. 64³ is a good default; 128³ has eight times as many samples and is rarely needed.
 
@@ -127,8 +128,20 @@ Besides CUBE and PNG, the add-on writes the native LUT format of these games:
 | Game | Format | Status | Reference |
 | --- | --- | --- | --- |
 | Monster Hunter Rise | `.tex.28` | Supported | [RISE_TEX28.md](docs/RISE_TEX28.md) |
+| Monster Hunter Wilds | `.tex.241106027` | Supported. Grade in SDR over Neutral | [WILDS_TEX241106027.md](docs/WILDS_TEX241106027.md) |
 
-The add-on only writes the file. It does not install it or modify the game, so use a LUT manager or mod loader to load it.
+The add-on never modifies the game. Use a LUT manager or mod loader to apply a native LUT.
+
+### Monster Hunter Wilds
+
+Wilds runs its LUT through the rest of its color processing, so a look made in ReShade cannot be copied into the game as it is. The add-on converts it for you, as long as you grade over the game's CommonHDR LUT, called Neutral here. The result loads like any other Wilds LUT: with Wilds Rehydrated, loose files in `natives`, a PAK or another mod.
+
+1. **Show Neutral.** In Wilds Rehydrated, select **Neutral** under **Color grading**. With another method, choose **Monster Hunter Wilds**, select no techniques and press **Export Wilds Neutral**, then load that file. Other ways of making the game neutral, such as turning off its color correction, have not been compared with CommonHDR and may not match.
+2. **Set up the game.** Turn off HDR. Set minimum brightness to **0/20**, maximum brightness to **20/20** and middle brightness to **10/20**. These settings only matter while you grade. The brightness sliders work after the LUT, so players can use any brightness.
+3. **Grade and bake.** Set up your look in ReShade while Neutral is active. Select only your grading techniques and bake. The add-on always samples your grading at 64³ and converts it to the game's 33³ format.
+4. **Load it.** With **Save to Wilds Rehydrated** on, the file goes straight to the mod's custom LUT folder. Otherwise, copy it from `LUT_Bakes` to `natives\STM\wilds_rehydrated\custom_lut` in the game folder, or load it with your own method. In Wilds Rehydrated, press **Refresh custom LUTs** and select the new file. Turn off your ReShade grading so the look is not applied twice.
+
+**Save to Wilds Rehydrated** appears when the add-on finds the mod. The add-on carries its own copy of CommonHDR and the conversion data, so it does not need to unpack anything from the game. Inside Wilds, it warns when HDR is on. It cannot see which LUT is active or read the brightness sliders, so check those yourself.
 
 ## Limitations
 
@@ -137,6 +150,7 @@ The add-on only writes the file. It does not install it or modify the game, so u
 - Other add-ons that react to effect rendering events can alter the bake.
 - Dynamic shader inputs such as time or frame count are not frozen.
 - If two effect files share the same file and technique name, they are listed as numbered instances. Check the selection again after reordering them.
+- The Wilds conversion is very close, but not exact. The brightest highlights can come out slightly darker and extremely saturated colors can shift a little, because the game's processing after the LUT limits which colors it can produce. The conversion is calibrated for SDR. The LUT also applies in HDR, but it has not been matched there.
 
 ## Building and validation
 
@@ -144,6 +158,7 @@ See [BUILDING.md](BUILDING.md) for build commands, tests and the offline validat
 
 ## License
 
-ReShade LUT Baker is available under the [MIT License](LICENSE), which also includes the notices for the ReShade add-on SDK headers and Dear ImGui.
+ReShade LUT Baker is source-available under [MIT + Commons Clause](LICENSE). The same file includes the third-party terms and credits for CommonHDR, which belongs to Capcom.
+Published releases up to and including 1.1.0 remain under the MIT License.
 
-The ReShade LUT Baker name and logo are not covered by the MIT License. You may use them to refer or link to this project, but not to present a modified version as the original or to suggest that it is endorsed by the author.
+The license reserves the ReShade LUT Baker name and logo. You may use them to refer or link to this project.

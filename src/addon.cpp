@@ -9,6 +9,9 @@
 #include "technique_catalog.hpp"
 #include "technique_preparation.hpp"
 #include "version.hpp"
+#include "wilds_environment.hpp"
+#include "wilds_export.hpp"
+#include "wilds_tex.hpp"
 
 #include <Windows.h>
 #include <shellapi.h>
@@ -29,6 +32,7 @@
 #include <iomanip>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -105,11 +109,13 @@ struct export_job
     std::vector<lut_baker::float4> samples;
     lut_baker::cube_metadata metadata;
     std::string initial_warning;
+    std::shared_ptr<lut_baker::wilds_export_progress> wilds_progress;
 };
 
 struct export_result
 {
     bool success = false;
+    bool cancelled = false;
     bool identity = false;
     std::filesystem::path output;
     std::size_t technique_count = 0;
@@ -138,6 +144,9 @@ struct runtime_state
     std::array<char, 160> output_filename {};
     std::array<char, 96> technique_filter {};
     lut_baker::export_preferences preferences;
+    std::optional<lut_baker::wilds_environment> wilds_environment;
+    bool install_wilds_lut = false;
+    std::optional<lut_baker::export_request> pending_overwrite;
 
     operation_phase phase = operation_phase::ready;
     std::string status = "Ready";
@@ -165,6 +174,7 @@ struct runtime_state
     std::uint64_t reload_generation = 0;
     lut_baker::settings_backup settings_backup;
     std::string request_preset;
+    std::string request_warning;
 
     bool capture_execution_events = false;
     command_list *capture_command_list = nullptr;
@@ -182,6 +192,7 @@ struct runtime_state
     std::vector<technique_key> submitted_techniques;
 
     bool writer_pending = false;
+    std::shared_ptr<lut_baker::wilds_export_progress> wilds_progress;
     std::future<export_result> writer_future;
 
     buffer_snapshot source_buffer;
@@ -190,6 +201,9 @@ struct runtime_state
 
 std::mutex s_states_mutex;
 std::unordered_map<effect_runtime *, std::shared_ptr<runtime_state>> s_states;
+std::vector<std::future<export_result>> s_wilds_writers_after_reset;
+bool s_export_cancelled_by_reset = false;
+constexpr char display_reset_message[] = "The game reset its display (for example after a resolution or window mode change) while the export was running. No LUT was written. Bake again.";
 
 // -----------------------------------------------------------------------------
 // Runtime metadata and technique catalog
@@ -949,7 +963,7 @@ export_result execute_export_job(export_job job) noexcept
     result.identity = job.identity;
     result.technique_count = job.technique_count;
     result.format = job.request.format;
-    result.lattice_size = job.request.lattice_size;
+    result.lattice_size = job.request.format == lut_baker::output_format::wilds_tex ? lut_baker::wilds_lut_size : job.request.lattice_size;
     result.png_distribution = job.request.png_distribution;
     result.png_depth = job.request.png_depth;
     result.warning = std::move(job.initial_warning);
@@ -966,7 +980,9 @@ export_result execute_export_job(export_job job) noexcept
             result.verified_techniques = std::move(job.metadata.techniques);
         // Use the directory and name saved when the export was queued.
         // This worker checks file names and writes samples without runtime calls.
-        result.output = lut_baker::make_unique_output_path(job.request.directory, job.request.filename, job.request.format);
+        result.output = job.request.overwrite
+            ? job.request.directory / std::filesystem::u8path(job.request.filename)
+            : lut_baker::make_unique_output_path(job.request.directory, job.request.filename, job.request.format);
         if (result.output.empty())
         {
             result.error = "Unable to choose a non-existing output filename.";
@@ -985,10 +1001,22 @@ export_result execute_export_job(export_job job) noexcept
             written = lut_baker::write_png_lut_atomic(result.output, job.request.lattice_size, job.samples,
                 job.request.png_distribution, job.request.range, job.metadata, result.quantized_metrics, error, job.request.png_depth);
             break;
+        case lut_baker::output_format::wilds_tex:
+        {
+            const auto outcome = lut_baker::export_wilds(result.output, job.request.lattice_size, job.samples,
+                job.identity, job.request.overwrite, *job.wilds_progress, error);
+            if (outcome == lut_baker::wilds_export_status::cancelled)
+            {
+                result.cancelled = true;
+                return result;
+            }
+            written = outcome == lut_baker::wilds_export_status::success;
+            break;
+        }
         }
         if (!written)
         {
-            result.error = std::string(lut_baker::output_format_name(job.request.format)) + " file write failed: " + error;
+            result.error = std::string(lut_baker::output_format_name(job.request.format)) + " export failed: " + error;
             return result;
         }
         if (job.request.format != lut_baker::output_format::cube && result.quantized_metrics.clipped_components != 0)
@@ -1062,21 +1090,33 @@ void start_export_writer(runtime_state &state, const std::vector<technique_key> 
     job.identity = ordered.empty();
     job.samples = std::move(samples);
     job.metadata = std::move(metadata);
+    job.initial_warning = state.request_warning;
     if (state.gpu.fp16_fallback)
-        job.initial_warning = "RGBA32F (32-bit float) was unavailable on this renderer. This export used RGBA16F (16-bit float) and has lower precision.";
+    {
+        if (!job.initial_warning.empty())
+            job.initial_warning += ' ';
+        job.initial_warning += "RGBA32F (32-bit float) was unavailable on this renderer. This bake used RGBA16F (16-bit float) and has lower precision.";
+    }
 
     try
     {
+        if (state.request.format == lut_baker::output_format::wilds_tex)
+        {
+            state.wilds_progress = std::make_shared<lut_baker::wilds_export_progress>();
+            job.wilds_progress = state.wilds_progress;
+        }
         // The worker owns its samples and metadata; it must not access runtime
         // handles or mutable UI state after being launched.
         state.writer_future = std::async(std::launch::async, execute_export_job, std::move(job));
         state.writer_pending = true;
         state.phase = operation_phase::writing;
         state.status = std::string("Writing ") + lut_baker::output_format_name(state.request.format) + " file";
-        state.detail = "The GPU result is valid. The file is being written in the background.";
+        state.detail = state.wilds_progress ? "The baked colors are being converted for Wilds." :
+            "The GPU result is valid. The file is being written in the background.";
     }
     catch (const std::exception &exception)
     {
+        state.wilds_progress.reset();
         set_failure(state, std::string("Unable to start the LUT writer: ") + exception.what());
     }
 }
@@ -1107,6 +1147,19 @@ bool poll_export_writer(runtime_state &state)
         result.error = "LUT writer worker failed unexpectedly.";
     }
     state.writer_pending = false;
+    state.wilds_progress.reset();
+
+    if (result.cancelled)
+    {
+        state.bake_control.stop();
+        state.export_pending = false;
+        state.phase = operation_phase::cancelled;
+        state.status = "Export cancelled";
+        state.detail = "No LUT was written.";
+        state.identity_metrics_valid = false;
+        log_message(reshade::log::level::info, state.detail);
+        return true;
+    }
 
     if (!result.success)
     {
@@ -1123,7 +1176,7 @@ bool poll_export_writer(runtime_state &state)
     state.last_lattice_size = result.lattice_size;
     state.last_technique_count = result.technique_count;
     state.warning = std::move(result.warning);
-    state.quantized_metrics_valid = result.format != lut_baker::output_format::cube;
+    state.quantized_metrics_valid = result.format == lut_baker::output_format::png || result.format == lut_baker::output_format::rise_tex;
     state.quantized_metrics = result.quantized_metrics;
     state.last_png_distribution = result.png_distribution;
     state.last_png_depth = result.png_depth;
@@ -1152,9 +1205,9 @@ bool poll_export_writer(runtime_state &state)
         if (result.format == lut_baker::output_format::png)
             message << "; " << static_cast<unsigned int>(result.png_depth) << " bits per channel";
         log_message(reshade::log::level::info, message.str());
-        for (std::size_t index = 0; index < result.verified_techniques.size(); ++index)
-            log_message(reshade::log::level::info, std::string(lut_baker::output_format_name(result.format)) + " technique " + std::to_string(index + 1) + ": " + result.verified_techniques[index]);
     }
+    for (std::size_t index = 0; index < result.verified_techniques.size(); ++index)
+        log_message(reshade::log::level::info, std::string(lut_baker::output_format_name(result.format)) + " technique " + std::to_string(index + 1) + ": " + result.verified_techniques[index]);
     return true;
 }
 
@@ -1421,7 +1474,14 @@ void process_bake(runtime_state &state, command_queue *present_queue)
     state.detail = "GPU work was submitted asynchronously; the LUT will be written after its completion fence is observed.";
 }
 
-void begin_export(runtime_state &state)
+bool is_hdr_output(const buffer_snapshot &buffer)
+{
+    return buffer.valid && (buffer.presentation_color_space == color_space::hdr10_pq ||
+        buffer.presentation_color_space == color_space::hdr10_hlg ||
+        buffer.presentation_color_space == color_space::extended_srgb_linear);
+}
+
+void begin_export(runtime_state &state, lut_baker::export_request request)
 {
     std::lock_guard<std::recursive_mutex> lock(state.mutex);
     if (state.export_pending || state.submission_pending || state.writer_pending || state.settings_backup.pending())
@@ -1446,16 +1506,7 @@ void begin_export(runtime_state &state)
         return;
     }
 
-    lut_baker::export_request request;
     std::string error;
-    if (!lut_baker::snapshot_export_request(state.preferences, state.output_filename.data(), output_directory(), request, error))
-    {
-        state.phase = operation_phase::error;
-        state.status = "Invalid export settings";
-        state.detail = error;
-        log_message(reshade::log::level::error, error);
-        return;
-    }
     if (!lut_baker::check_export_space(request, error))
     {
         state.phase = operation_phase::error;
@@ -1467,13 +1518,16 @@ void begin_export(runtime_state &state)
 
     state.requested = state.selected;
     state.request_preset = state.requested.empty() ? std::string() : current_preset_path(state.runtime);
+    state.request_warning.clear();
+    if (request.format == lut_baker::output_format::wilds_tex && state.wilds_environment && !state.requested.empty())
+        state.request_warning = lut_baker::wilds_authoring_warning(*state.wilds_environment, is_hdr_output(state.source_buffer));
 
     state.request = std::move(request);
     state.export_pending = true;
     state.phase = operation_phase::queued;
     state.status = state.requested.empty() ? "Identity bake queued" : "Bake queued";
     state.detail = "The bake will start after the next successful presentation.";
-    state.warning.clear();
+    state.warning = state.request_warning;
     state.last_output.clear();
     state.identity_metrics_valid = false;
     state.quantized_metrics_valid = false;
@@ -1507,6 +1561,10 @@ void on_finish_present(command_queue *queue, swapchain *swapchain)
     std::vector<std::shared_ptr<runtime_state>> states;
     {
         std::lock_guard<std::mutex> lock(s_states_mutex);
+        s_wilds_writers_after_reset.erase(std::remove_if(s_wilds_writers_after_reset.begin(),
+            s_wilds_writers_after_reset.end(), [](const std::future<export_result> &writer) {
+                return writer.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+            }), s_wilds_writers_after_reset.end());
         states.reserve(s_states.size());
         for (const auto &pair : s_states)
             states.push_back(pair.second);
@@ -1559,6 +1617,13 @@ void on_init_effect_runtime(effect_runtime *runtime)
 {
     auto state = std::make_shared<runtime_state>(runtime);
     std::lock_guard<std::mutex> lock(s_states_mutex);
+    if (s_export_cancelled_by_reset)
+    {
+        state->phase = operation_phase::cancelled;
+        state->status = "Export cancelled";
+        state->detail = display_reset_message;
+        s_export_cancelled_by_reset = false;
+    }
     s_states[runtime] = std::move(state);
     log_message(reshade::log::level::info, "Initialized for an effect runtime.");
 }
@@ -1578,7 +1643,27 @@ void on_destroy_effect_runtime(effect_runtime *runtime)
     std::lock_guard<std::recursive_mutex> lock(state->mutex);
     state->destroyed = true;
     state->bake_control.stop();
+    bool interrupted = state->export_pending && !state->writer_pending;
     state->export_pending = false;
+    const bool wilds_writer_running = state->wilds_progress && state->writer_future.valid() &&
+        state->writer_future.wait_for(std::chrono::seconds(0)) != std::future_status::ready;
+    if (wilds_writer_running)
+    {
+        // Once publication starts, cancellation cannot prevent the file from being written.
+        interrupted |= state->wilds_progress->advance(lut_baker::wilds_export_stage::cancelled);
+    }
+    if (interrupted || wilds_writer_running)
+    {
+        std::lock_guard<std::mutex> states_lock(s_states_mutex);
+        if (wilds_writer_running)
+        {
+            // Destroying an unfinished async future would wait for the worker here.
+            s_wilds_writers_after_reset.push_back(std::move(state->writer_future));
+        }
+        s_export_cancelled_by_reset |= interrupted;
+    }
+    if (interrupted)
+        log_message(reshade::log::level::warning, display_reset_message);
     state->capture_execution_events = false;
     state->settings_backup.clear(); // Handles/settings belong to the old device.
     // ReShade invokes this callback from runtime reset after it has idled the
@@ -1979,6 +2064,7 @@ const output_format_option format_options[] = {
     { lut_baker::output_format::cube, "CUBE", "CUBE", ".cube", false, "A 3D lookup table (.cube). Float values are preserved, including values outside 0-1. Choose 16, 32, 64, 128 or a custom size from 2 to 128." },
     { lut_baker::output_format::png, "PNG", "PNG", ".png", false, "A 3D lookup table stored in a PNG image. Choose 8 or 16 bits per channel, with values in 0-1. Choose Horizontal strip or Square tiles. The reader must support the layout and bit depth." },
     { lut_baker::output_format::rise_tex, "Monster Hunter Rise", "Rise TEX", ".tex.28", true, "Native Monster Hunter Rise LUT (TEX v28). Fixed 32x32x32, 8 bits per channel; values limited to 0-1." },
+    { lut_baker::output_format::wilds_tex, "Monster Hunter Wilds", "Wilds TEX", ".tex.241106027", true, "Native Monster Hunter Wilds LUT (TEX 241106027). Fixed 33x33x33, 16-bit float per channel; graded over Neutral in SDR." },
 };
 
 const output_format_option &find_format_option(const lut_baker::output_format format)
@@ -2000,6 +2086,16 @@ void set_output_format(runtime_state &state, const lut_baker::output_format next
         std::copy(filename.begin(), filename.end(), state.output_filename.begin());
     }
     state.preferences.format = next;
+    if (next == lut_baker::output_format::wilds_tex)
+        state.wilds_environment = lut_baker::detect_wilds();
+}
+
+std::filesystem::path selected_output_directory(const runtime_state &state)
+{
+    if (state.preferences.format == lut_baker::output_format::wilds_tex && state.install_wilds_lut &&
+        state.wilds_environment && !state.wilds_environment->rehydrated_directory.empty())
+        return state.wilds_environment->rehydrated_directory;
+    return output_directory();
 }
 
 void draw_output_settings(runtime_state &state)
@@ -2037,6 +2133,7 @@ void draw_output_settings(runtime_state &state)
         ImGui::SetItemTooltip("File format of the exported LUT. Hover a format in the list for its details.");
 
     const bool is_png = state.preferences.format == lut_baker::output_format::png;
+    const bool is_wilds = state.preferences.format == lut_baker::output_format::wilds_tex;
     if (is_png)
     {
         field_label("Layout");
@@ -2129,11 +2226,19 @@ void draw_output_settings(runtime_state &state)
             {
                 field_label("Custom size");
                 ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10.0f);
-                ImGui::InputInt("##custom_cube_size", &state.preferences.custom_cube_size);
+                ImGui::InputInt("##custom_bake_size", &state.preferences.custom_cube_size);
                 ImGui::SetItemTooltip("Allowed range: 2 to 128. Values outside the range are rejected before baking.");
             }
         }
         help_marker("Points per color axis. More points can reduce interpolation error, but increase file size and memory use. The maximum is 128.");
+    }
+    else if (is_wilds)
+    {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(u8"33\u00B3, 16-bit float");
+        ImGui::SameLine();
+        ImGui::TextDisabled("(fixed)");
+        ImGui::SetItemTooltip("Monster Hunter Wilds LUTs are always 33x33x33 with 16-bit float per channel. The baker samples your grading at 64x64x64 and converts it to that format.");
     }
     else
     {
@@ -2143,6 +2248,11 @@ void draw_output_settings(runtime_state &state)
         ImGui::TextDisabled("(fixed)");
         ImGui::SetItemTooltip("Monster Hunter Rise LUTs are always 32x32x32 with 8 bits per RGB channel.");
 
+    }
+    if (is_wilds)
+    {
+        skip_field_label();
+        disabled_wrapped("Grade over Neutral (CommonHDR) with HDR off. Brightness: minimum 0/20, maximum 20/20, middle 10/20.");
     }
     if (state.preferences.format == lut_baker::output_format::rise_tex || is_png)
     {
@@ -2182,7 +2292,7 @@ void draw_output_settings(runtime_state &state)
                 ImGui::TextDisabled("%ux%u pixels, %u bits per channel", estimate.image_width, estimate.image_height,
                     static_cast<unsigned int>(state.preferences.png_depth));
             else
-                ImGui::TextDisabled("%llu RGB samples", static_cast<unsigned long long>(estimate.samples));
+                ImGui::TextDisabled(is_wilds ? "%llu bake samples" : "%llu RGB samples", static_cast<unsigned long long>(estimate.samples));
             skip_field_label();
             ImGui::TextDisabled("File budget: %.1f MiB", static_cast<double>(estimate.file_bytes) / (1024 * 1024));
             ImGui::SetItemTooltip("A conservative file budget, not the exact file size. Free space is checked before baking and again before writing, plus a 16 MiB reserve.");
@@ -2206,7 +2316,13 @@ void draw_output_settings(runtime_state &state)
         ImGui::PopStyleColor();
     }
 
-    const std::filesystem::path directory = output_directory();
+    if (is_wilds && state.wilds_environment && !state.wilds_environment->rehydrated_directory.empty())
+    {
+        field_label("Destination");
+        ImGui::Checkbox("Save to Wilds Rehydrated", &state.install_wilds_lut);
+        ImGui::SetItemTooltip("Save to the mod's custom LUT folder. In Wilds Rehydrated, refresh the list and select the file to apply it.");
+    }
+    const std::filesystem::path directory = selected_output_directory(state);
     std::error_code exists_error;
     const bool directory_exists = std::filesystem::is_directory(directory, exists_error);
     field_label("Folder");
@@ -2219,19 +2335,97 @@ void draw_output_settings(runtime_state &state)
     ImGui::TextDisabled("%s", directory.u8string().c_str());
 }
 
+void queue_export_from_overlay(runtime_state &state)
+{
+    lut_baker::export_request request;
+    std::string error;
+    const auto directory = selected_output_directory(state);
+    if (lut_baker::snapshot_export_request(state.preferences, state.output_filename.data(), directory, request, error))
+    {
+        if (request.format != lut_baker::output_format::wilds_tex)
+        {
+            begin_export(state, std::move(request));
+            return;
+        }
+        const bool install = state.install_wilds_lut && state.wilds_environment &&
+            directory == state.wilds_environment->rehydrated_directory;
+        if (install && !lut_baker::has_wilds_rehydrated(state.wilds_environment->game_directory))
+            error = "Wilds Rehydrated is no longer detected. Choose the normal output folder or reinstall the mod.";
+        else if (install && !lut_baker::valid_rehydrated_filename(request.filename))
+            error = "Wilds Rehydrated cannot list that file name. Start it with a letter, digit or underscore. Use only English letters, digits, spaces, underscores, periods and hyphens.";
+        else
+        {
+            std::error_code file_error;
+            const auto path = directory / std::filesystem::u8path(request.filename);
+            const bool exists = std::filesystem::exists(path, file_error);
+            if (!file_error)
+            {
+                if (exists && std::filesystem::is_regular_file(path, file_error) && !file_error)
+                {
+                    state.pending_overwrite = std::move(request);
+                    ImGui::OpenPopup("Wilds LUT already exists");
+                    return;
+                }
+                if (!file_error)
+                {
+                    begin_export(state, std::move(request));
+                    return;
+                }
+            }
+            error = "Could not check the Wilds output file. Check access to the output folder and try again.";
+        }
+    }
+    state.phase = operation_phase::error;
+    state.status = "Invalid export settings";
+    state.detail = error;
+    log_message(reshade::log::level::error, error);
+}
+
+void draw_wilds_overwrite(runtime_state &state)
+{
+    if (!state.pending_overwrite || !ImGui::BeginPopupModal("Wilds LUT already exists", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        return;
+    const auto &request = *state.pending_overwrite;
+    ImGui::TextUnformatted("This file already exists:");
+    ImGui::TextWrapped("%s", (request.directory / std::filesystem::u8path(request.filename)).u8string().c_str());
+    if (ImGui::Button("Keep both"))
+    {
+        begin_export(state, std::move(*state.pending_overwrite));
+        state.pending_overwrite.reset();
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::SetItemDefaultFocus();
+    ImGui::SameLine();
+    if (ImGui::Button("Replace file"))
+    {
+        state.pending_overwrite->overwrite = true;
+        begin_export(state, std::move(*state.pending_overwrite));
+        state.pending_overwrite.reset();
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel"))
+    {
+        state.pending_overwrite.reset();
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
 void draw_export_button(runtime_state &state)
 {
     std::string settings_error;
     const bool valid = lut_baker::validate_export_preferences(state.preferences, settings_error);
     const lut_baker::output_format format = state.preferences.format;
     const std::uint32_t size = lut_baker::effective_lattice_size(state.preferences);
-    const std::string target = std::string(find_format_option(format).short_name) + ' ' + lattice_label(size);
+    const bool wilds = format == lut_baker::output_format::wilds_tex;
+    const std::string target = std::string(find_format_option(format).short_name) + ' ' + lattice_label(wilds ? lut_baker::wilds_lut_size : size);
 
     std::string label;
     if (!valid)
         label = "Fix output settings to continue";
     else if (state.selected.empty())
-        label = "Export identity LUT  (GPU validation)  -  " + target;
+        label = (wilds ? "Export Wilds Neutral  -  " : "Export identity LUT  (GPU validation)  -  ") + target;
     else
         label = "Bake " + std::to_string(state.selected.size()) + (state.selected.size() == 1 ? " technique" : " techniques") + "  -  " + target;
     label += "##export";
@@ -2242,18 +2436,43 @@ void draw_export_button(runtime_state &state)
     ImGui::PushStyleColor(ImGuiCol_Button, style.Colors[ImGuiCol_ButtonHovered]);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, style.Colors[ImGuiCol_ButtonActive]);
     if (ImGui::Button(label.c_str(), ImVec2(-FLT_MIN, ImGui::GetFrameHeight() * 1.6f)))
-        begin_export(state);
+        queue_export_from_overlay(state);
     ImGui::PopStyleColor(2);
     ImGui::EndDisabled();
     if (!valid && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip("%s", settings_error.c_str());
     else if (state.selected.empty())
-        ImGui::SetItemTooltip("Nothing is selected: exports an identity LUT (no color change) and verifies that the GPU reproduces it within floating-point tolerance.");
+        ImGui::SetItemTooltip("%s", wilds ? "Nothing is selected: exports the game's CommonHDR LUT (Neutral) to grade over, for loaders that do not include it. Wilds Rehydrated already lists it as Neutral." :
+            "Nothing is selected: exports an identity LUT (no color change) and verifies that the GPU reproduces it within floating-point tolerance.");
+    draw_wilds_overwrite(state);
 }
 
 void draw_progress(runtime_state &state)
 {
     ImGui::Spacing();
+    if (state.writer_pending && state.wilds_progress)
+    {
+        using stage = lut_baker::wilds_export_stage;
+        const auto current = state.wilds_progress->stage.load();
+        const char *label = "Preparing Wilds conversion";
+        switch (current)
+        {
+        case stage::preparing: break;
+        case stage::converting: label = "Converting grading for Wilds"; break;
+        case stage::writing: label = "Writing and checking the Wilds file"; break;
+        case stage::cancelled: label = "Cancelling export"; break;
+        case stage::publishing: label = "Saving the verified Wilds file"; break;
+        }
+        ImGui::PushStyleColor(ImGuiCol_PlotHistogram, color_busy);
+        ImGui::ProgressBar(static_cast<float>(state.wilds_progress->percent.load()) / 100.0f,
+            ImVec2(-FLT_MIN, ImGui::GetFrameHeight() * 1.6f), label);
+        ImGui::PopStyleColor();
+        ImGui::BeginDisabled(current == stage::publishing || current == stage::cancelled);
+        if (ImGui::Button("Cancel export"))
+            state.wilds_progress->cancel();
+        ImGui::EndDisabled();
+        return;
+    }
     // A negative fraction draws ImGui's indeterminate animation: the number of
     // compile retries and the GPU latency are not known in advance.
     ImGui::PushStyleColor(ImGuiCol_PlotHistogram, color_busy);
@@ -2316,6 +2535,8 @@ void draw_result(runtime_state &state)
             if (state.last_format == lut_baker::output_format::png)
                 metric_row("Layout", "%s, %u bits per channel", lut_baker::png_layout_name(state.last_png_distribution),
                     static_cast<unsigned int>(state.last_png_depth));
+            if (state.last_format == lut_baker::output_format::wilds_tex)
+                metric_row("File check", "Read back and verified");
             if (state.last_technique_count == 0)
                 metric_row("Techniques", "none (identity)");
             else

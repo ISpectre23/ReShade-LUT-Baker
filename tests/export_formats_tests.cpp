@@ -1,5 +1,6 @@
 #include "cube_lut.hpp"
 #include "export_settings.hpp"
+#include "wilds_tex.hpp"
 
 #include <filesystem>
 #include <iostream>
@@ -75,13 +76,17 @@ int main()
     preferences.rise_range = range_policy::reject;
     expect(snapshot_export_request(preferences, "rise", directory, request, error) && request.lattice_size == 32 && request.range == range_policy::reject, "Rise size and policy unchanged");
     const auto rise_snapshot = request;
-    for (const int invalid : { -1, 3, 99 })
+    for (const int invalid : { -1, 4, 99 })
     {
         preferences.format = static_cast<output_format>(invalid);
         expect(!snapshot_export_request(preferences, "invalid", directory, request, error) &&
             request.format == rise_snapshot.format && request.filename == rise_snapshot.filename &&
             request.lattice_size == rise_snapshot.lattice_size, "unsupported format cannot mutate an export snapshot");
     }
+    preferences.format = output_format::wilds_tex;
+    expect(snapshot_export_request(preferences, "wilds", directory, request, error) && request.lattice_size == 64 &&
+        request.filename == "wilds.tex.241106027" && !request.overwrite, "Wilds always bakes at 64 cubed, regardless of CUBE and PNG preferences");
+    const auto wilds_snapshot = request;
     preferences.format = output_format::cube;
     expect(snapshot_export_request(preferences, "back", directory, request, error) && request.lattice_size == 65 && request.range == range_policy::reject, "custom CUBE choice preserved across format switches");
     preferences.format = output_format::png;
@@ -93,12 +98,13 @@ int main()
     expect(validate_output_filename("lut", filename, error, output_format::png) && filename == "lut.png", "PNG extension added");
     expect(!validate_output_filename("lut.PNG", filename, error, output_format::png) && !validate_output_filename("lut.cube.png", filename, error, output_format::png), "wrong and doubled extensions rejected");
     expect(filename_for_format("lut.png", output_format::png, output_format::cube) == "lut.cube" && filename_for_format("lut.tex.28", output_format::rise_tex, output_format::png) == "lut.png", "all format suffixes switch cleanly");
-    for (const auto format : { output_format::cube, output_format::png, output_format::rise_tex })
+    const auto formats = { output_format::cube, output_format::png, output_format::rise_tex, output_format::wilds_tex };
+    for (const auto format : formats)
     {
         const auto suffix = std::string(output_extension(format));
         expect(validate_output_filename("lut", filename, error, format) && filename == "lut" + suffix,
             "each supported format adds its matching suffix");
-        for (const auto previous : { output_format::cube, output_format::png, output_format::rise_tex })
+        for (const auto previous : formats)
         {
             const auto previous_suffix = std::string(output_extension(previous));
             expect(filename_for_format("lut" + previous_suffix, previous, format) == "lut" + suffix,
@@ -108,9 +114,24 @@ int main()
                     "a filename cannot retain another supported format's suffix");
         }
     }
+    expect(valid_rehydrated_filename("Real Grade-2.tex.241106027") &&
+        valid_rehydrated_filename("_test.tex.241106027"), "Wilds Rehydrated accepts supported basenames");
+    expect(!valid_rehydrated_filename("!LUT.tex.241106027") && !valid_rehydrated_filename("grade#.tex.241106027") &&
+        !valid_rehydrated_filename("folder/lut.tex.241106027") && !valid_rehydrated_filename("old.tex.28"),
+        "Wilds Rehydrated rejects names it cannot list");
     export_estimate estimate;
+    expect(estimate_export(wilds_snapshot, estimate, error) && estimate.samples == 262144 &&
+        estimate.float_buffer_bytes == 4194304 && estimate.file_bytes == wilds_file_budget,
+        "Wilds budgets the actual bake and the smaller native file separately");
+    request = wilds_snapshot;
+    for (const auto invalid_size : { 2u, 32u, 33u, 63u, 65u, 128u })
+    {
+        request.lattice_size = invalid_size;
+        expect(!estimate_export(request, estimate, error) && estimate.samples == 0 && estimate.file_bytes == 0,
+            "Wilds rejects export requests with a size other than 64 before allocating a bake");
+    }
     request = custom_snapshot;
-    request.format = static_cast<output_format>(3);
+    request.format = static_cast<output_format>(99);
     expect(!estimate_export(request, estimate, error) && estimate.samples == 0 && estimate.file_bytes == 0,
         "unsupported format cannot authorize a GPU or file budget");
     request = custom_snapshot;

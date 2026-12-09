@@ -23,7 +23,9 @@ CMakeUserPresets.json
 # Generated LUTs and validation caches
 /LUT_Bakes/
 *.cube
+!/tests/wilds/fixtures/*.cube
 *.tex.28
+*.tex.241106027
 __pycache__/
 *.py[cod]
 
