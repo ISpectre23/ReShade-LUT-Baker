@@ -1033,11 +1033,14 @@ export_result execute_export_job(export_job job) noexcept
                      << result.quantized_metrics.source_minimum << ", " << result.quantized_metrics.source_maximum << "].";
             result.warning += clipping.str();
         }
-        if (job.request.format == lut_baker::output_format::rise_tex && job.request.save_to_rehydrated && job.request.overwrite)
+        if (job.request.save_to_rehydrated && job.request.overwrite &&
+            (job.request.format == lut_baker::output_format::rise_tex || job.request.format == lut_baker::output_format::wilds_tex))
         {
             if (!result.warning.empty())
                 result.warning += "\n";
-            result.warning += "Restart Rise to load the new version. Refresh custom LUTs does not reload a file the game already loaded.";
+            result.warning += job.request.format == lut_baker::output_format::rise_tex
+                ? "Restart Rise to load the new version. Refresh custom LUTs does not reload a file the game already loaded."
+                : "Restart Wilds to load the new version. Refresh custom LUTs does not reload a file the game already loaded.";
         }
         result.success = true;
     }
