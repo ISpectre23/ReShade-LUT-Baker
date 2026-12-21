@@ -1,5 +1,6 @@
 #pragma once
 
+#include "atomic_output.hpp"
 #include "export_settings.hpp"
 
 #include <cstdint>
@@ -60,5 +61,6 @@ struct cube_metadata
     const std::vector<float4> &samples,
     const cube_metadata &metadata,
     bool overwrite,
-    std::string &error);
+    std::string &error,
+    directory_policy policy = directory_policy::create_if_missing);
 }

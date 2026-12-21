@@ -121,6 +121,11 @@ error_metrics measure_identity_error(const std::vector<float4> &samples, const s
                 const double actual[3] = { samples[index].r, samples[index].g, samples[index].b };
                 for (int channel = 0; channel < 3; ++channel)
                 {
+                    if (!std::isfinite(actual[channel]))
+                    {
+                        const double invalid = std::numeric_limits<double>::infinity();
+                        return { invalid, invalid, invalid };
+                    }
                     const double difference = std::abs(actual[channel] - expected[channel]);
                     result.maximum_absolute = std::max(result.maximum_absolute, difference);
                     absolute_sum += difference;
@@ -229,7 +234,8 @@ bool write_cube_atomic(
     const std::vector<float4> &samples,
     const cube_metadata &metadata,
     const bool overwrite,
-    std::string &error)
+    std::string &error,
+    const directory_policy policy)
 {
     const std::uint64_t expected_count = static_cast<std::uint64_t>(size) * size * size;
     if (!valid_lut_size(size) || samples.size() != expected_count)
@@ -276,6 +282,6 @@ bool write_cube_atomic(
             stream << samples[index].r << ' ' << samples[index].g << ' ' << samples[index].b << '\n';
 
         return true;
-    }, error);
+    }, error, {}, policy);
 }
 }

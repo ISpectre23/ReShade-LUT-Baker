@@ -102,6 +102,15 @@ bool has_rehydrated_files(const rehydrated_game &game, const fs::path &directory
         regular_file(directory / game.autorun) && regular_file(directory / game.custom_luts);
 }
 
+// Steam stores UTF-8 paths. A malformed entry should not hide later libraries.
+fs::path steam_entry(const std::string &text)
+{
+    if (text.empty() || text.find('\0') != std::string::npos ||
+        !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), nullptr, 0))
+        return {};
+    return fs::u8path(text);
+}
+
 fs::path find_steam_game(const rehydrated_game &game, const fs::path &steam)
 {
     if (steam.empty())
@@ -114,7 +123,7 @@ fs::path find_steam_game(const rehydrated_game &game, const fs::path &steam)
         std::smatch entry;
         if (line.size() > 4096 || !std::regex_search(line, entry, library))
             continue;
-        const auto candidate = fs::u8path(vdf_path(entry[1].str()));
+        const auto candidate = steam_entry(vdf_path(entry[1].str()));
         if (candidate.is_absolute())
             libraries.push_back(candidate);
     }
@@ -127,7 +136,10 @@ fs::path find_steam_game(const rehydrated_game &game, const fs::path &steam)
         std::smatch entry;
         if (!std::regex_search(manifest, entry, directory) || entry[1] == "." || entry[1] == "..")
             continue;
-        const auto candidate = apps / L"common" / fs::u8path(entry[1].str());
+        const auto folder = steam_entry(entry[1].str());
+        if (folder.empty() || folder.has_root_name())
+            continue;
+        const auto candidate = apps / L"common" / folder;
         if (has_rehydrated_files(game, candidate))
             return candidate;
         if (installed_game.empty() && regular_file(candidate / game.executable))
@@ -152,6 +164,7 @@ bool show_rehydrated_destination(const output_format format, const rehydrated_en
 }
 
 rehydrated_environment detect_rehydrated(const output_format format)
+try
 {
     const auto *game = rehydrated_game_for(format);
     if (game == nullptr)
@@ -159,6 +172,11 @@ rehydrated_environment detect_rehydrated(const output_format format)
     const auto executable = host_image();
     const bool in_game = _wcsicmp(executable.filename().c_str(), game->executable) == 0;
     return detect_rehydrated(format, executable, in_game ? fs::path {} : steam_path());
+}
+catch (const std::exception &)
+{
+    // Detection is optional. Leave the normal output folder available.
+    return {};
 }
 
 rehydrated_environment detect_rehydrated(const output_format format, const fs::path &executable, const fs::path &steam)

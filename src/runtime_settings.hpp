@@ -113,6 +113,24 @@ public:
         saved_ = std::make_shared<const runtime_settings>(std::move(value));
         return true;
     }
+    // A render can return without queuing a reload. Only an explicit check
+    // may release that backup early, and it must not write any settings.
+    template <typename Access>
+    [[nodiscard]] bool verify_unchanged(Access &access, std::string &error)
+    {
+        const auto snapshot = saved_;
+        if (!pending_ || !snapshot)
+            return false;
+        runtime_settings live;
+        settings_restore_plan plan;
+        if (access.capture(live, error) != settings_result::ready ||
+            !plan_settings_restore(*snapshot, live, plan, error) || !plan.empty() ||
+            !pending_ || saved_ != snapshot)
+            return false;
+        clear();
+        return true;
+    }
+
     void arm(const std::uint64_t generation) noexcept { pending_ = saved_ != nullptr; generation_ = generation; }
     void disarm() noexcept { pending_ = false; }
     void clear() noexcept { pending_ = false; saved_.reset(); }

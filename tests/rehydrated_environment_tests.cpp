@@ -65,6 +65,17 @@ void check_rise_detection(const fs::path &root)
     require(show_rehydrated_destination(format, from_steam), "Rise offers a detected Rise destination.");
     for (const auto other : { output_format::cube, output_format::png, output_format::wilds_tex })
         require(!show_rehydrated_destination(other, from_steam), "Other formats do not offer the Rise destination.");
+    write_fixture(steam / "steamapps/libraryfolders.vdf",
+        "\"path\" \"C:/bad\xff\"\n\"path\" \"" + library.generic_u8string() + "\"\n");
+    require(detect_rehydrated(format, other_executable, steam).game_directory == rise_root,
+        "An invalid UTF-8 library must not hide a later game.");
+    write_fixture(steam / "steamapps/appmanifest_1446780.acf", "\"installdir\" \"bad\xff\"\n");
+    const auto unicode = fs::u8path(u8"Rise \u65e5");
+    write_fixture(library / "steamapps/appmanifest_1446780.acf", "\"installdir\" \"" + unicode.u8string() + "\"\n");
+    const auto game = library / "steamapps/common" / unicode;
+    write_fixture(game / rise_executable.filename(), "");
+    require(detect_rehydrated(format, other_executable, steam).game_directory == game,
+        "An invalid manifest must not hide a later Unicode install folder.");
     require(!has_rehydrated(output_format::wilds_tex, rise_root), "Rise scripts do not satisfy Wilds detection.");
 }
 }

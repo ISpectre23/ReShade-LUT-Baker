@@ -31,10 +31,11 @@ namespace lut_baker
 {
 bool write_file_atomic(const std::filesystem::path &destination, const bool overwrite,
     const std::function<bool(std::ostream &, std::string &)> &serialize, std::string &error,
-    const std::function<bool(const std::filesystem::path &, std::string &)> &before_publish)
+    const std::function<bool(const std::filesystem::path &, std::string &)> &before_publish,
+    const directory_policy policy)
 {
     std::error_code filesystem_error;
-    if (!destination.parent_path().empty())
+    if (policy == directory_policy::create_if_missing && !destination.parent_path().empty())
         std::filesystem::create_directories(destination.parent_path(), filesystem_error);
     if (filesystem_error)
     {

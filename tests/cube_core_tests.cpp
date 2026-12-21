@@ -1,4 +1,5 @@
 #include "cube_lut.hpp"
+#include "export_lifecycle.hpp"
 #include "technique_catalog.hpp"
 
 #include <cmath>
@@ -44,6 +45,18 @@ int main()
 {
     using lut_baker::technique_key;
     using lut_baker::technique_selection;
+
+    for (const auto invalid : { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(),
+        -std::numeric_limits<float>::infinity() })
+        for (const auto channel : { &lut_baker::float4::r, &lut_baker::float4::g, &lut_baker::float4::b })
+            for (const auto index : { 0u, 105u, 511u })
+            {
+                auto pixels = lut_baker::make_identity_lattice(8, 32, 16);
+                pixels[index].*channel = invalid;
+                const auto metrics = lut_baker::measure_identity_error(pixels, 8);
+                expect(!std::isfinite(metrics.maximum_absolute) && !std::isfinite(metrics.mean_absolute) &&
+                    !std::isfinite(metrics.rms), "invalid RGB cannot pass identity validation");
+            }
 
     struct catalog_entry
     {
@@ -210,6 +223,12 @@ int main()
     const std::string replacement((std::istreambuf_iterator<char>(reference)), std::istreambuf_iterator<char>());
     expect(replacement != contents && read_output() == replacement, "confirmed replacement installs the complete new CUBE");
     reference.close();
+
+    lut_baker::export_result published;
+    published.output = output;
+    lut_baker::finish_publication(published, [] { throw std::bad_alloc(); });
+    expect(published.success && published.warning_incomplete && read_output() == replacement,
+        "an exception after the rename cannot change the published CUBE or its success status");
 
     std::filesystem::remove_all(test_directory, ignored);
     if (s_failures == 0)

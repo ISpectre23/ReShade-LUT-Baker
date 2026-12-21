@@ -1,8 +1,10 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/lockup-horizontal-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/lockup-horizontal-light.svg">
-    <img alt="ReShade LUT Baker" src="docs/images/lockup-horizontal-light.svg" width="600">
+    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/images/lockup-horizontal-dark.svg">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/lockup-horizontal-light.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/lockup-horizontal-dark-animated.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/lockup-horizontal-light-animated.svg">
+    <img alt="ReShade LUT Baker" src="docs/images/lockup-horizontal-light-animated.svg" width="600">
   </picture>
 </p>
 
@@ -18,6 +20,7 @@ The bake runs the techniques on a neutral color grid in floating point, in ReSha
 
 - Exports CUBE (`.cube`) and PNG (`.png`) LUTs.
 - Also writes native LUTs for Monster Hunter Rise (`.tex.28`) and Monster Hunter Wilds (`.tex.241106027`).
+- Can save CUBE and PNG straight to a folder in ReShade's texture search paths.
 - Bakes several techniques together, in the order ReShade runs them.
 - Bakes disabled techniques too, without leaving them enabled.
 - Keeps unsaved shader parameters, technique states and order intact during the bake.
@@ -69,11 +72,17 @@ If it is missing, check `ReShade.log` and make sure your ReShade build supports 
 
 While a bake runs, the settings are locked and a progress bar shows the current step. **Cancel export** works until the file starts being written. The **Result** section shows the file, any warnings and the available checks.
 
-With nothing selected, the button exports an identity LUT (no color change) and reports how exactly the GPU reproduced it. Use it to test a new setup.
+With nothing selected, the button exports an identity LUT (no color change) and reports how accurately the GPU reproduced it. For Wilds it becomes **Export Wilds Neutral** and writes the game's Neutral LUT instead.
+
+If you cancel a bake or it times out while ReShade is still loading effects, exports stay locked until your settings are confirmed. Once effects finish loading, select **Check settings**: exports unlock if the preset, shader parameters, technique states and order match the backup. If the check fails, use **Reload** on ReShade's **Home** tab. Reloading can discard unsaved changes.
 
 ## Output formats
 
 Files are written to `LUT_Bakes` inside ReShade's base folder by default. If a file with the same name already exists, the baker asks first: **Keep both** adds a suffix such as `_001` and **Replace file** overwrites the old file.
+
+For CUBE and PNG, turn on **Save to texture search path** under **Destination** to save straight to a folder in ReShade's texture search paths. If there are several, choose one under **Search path**. Without this option, copy the file from `LUT_Bakes` to one of those folders, or add `LUT_Bakes` to the texture search paths.
+
+ReShade loads a new or replaced file only after you reload effects. If two search paths hold a file with the same name, it loads the one in the earlier path.
 
 | Format | LUT size | Precision | Values outside 0-1 |
 | --- | --- | --- | --- |
@@ -86,7 +95,7 @@ The size is the number of points per color axis. 64³ is a good default; 128³ h
 
 Each file also records the baked technique order, version and buffer information as comments. Choose CUBE when you need float precision or values outside 0-1.
 
-To load a CUBE file in ReShade, use a shader that reads the format, such as `CubeLUT3D.fx` from [BX-Shade](https://github.com/liuxd17thu/BX-Shade), which the ReShade installer can install. Move the baked LUT to ReShade's `reshade-shaders\Textures` folder or add the output folder to ReShade's texture search paths, then set:
+To load a CUBE file in ReShade, use a shader that reads the format, such as `CubeLUT3D.fx` from [BX-Shade](https://github.com/liuxd17thu/BX-Shade), which the ReShade installer can install. Set the file name and size in the shader.
 
 ```hlsl
 #define SOURCE_CUBELUT3D_FILE "MyGrade.cube"
@@ -108,7 +117,7 @@ PNG stores the LUT as an image, in one of two layouts:
 
 The shader or application that reads the file must support the same layout and size. Square tiles is not the Hald layout.
 
-To load a Horizontal strip with the standard `LUT.fx`, move the baked LUT to ReShade's `reshade-shaders\Textures` folder or add the output folder to ReShade's texture search paths, then set:
+To load a Horizontal strip with the standard `LUT.fx`, set the file name and tile dimensions in the shader.
 
 ```hlsl
 #define fLUT_TextureName "MyGrade.png"
@@ -137,7 +146,7 @@ The add-on never modifies the game. Each game needs its own grading setup, so re
 - A shader that cannot compile for that target cannot be baked. The export stops with an error and nothing is written.
 - Other add-ons that react to effect rendering events can alter the bake.
 - Dynamic shader inputs such as time or frame count are not frozen.
-- If two effect files share the same file and technique name, they are listed as numbered instances. Check the selection again after reordering them.
+- Duplicate effect and technique names can prevent a grading bake. Remove duplicate effect files or search paths, then reload effects.
 
 ## Building and validation
 
@@ -145,6 +154,6 @@ See [BUILDING.md](BUILDING.md) for build commands, tests and the offline validat
 
 ## License
 
-ReShade LUT Baker is source-available under [MIT + Commons Clause](LICENSE), which also includes the third-party notices. Published releases up to and including 1.1.0 remain under the MIT License.
+ReShade LUT Baker is released under the [MIT License](LICENSE), which also includes the third-party notices.
 
 The ReShade LUT Baker name and logo are not covered by this license. You may use them to refer or link to this project, but not to present a modified version as the original or to suggest that it is endorsed by the author.

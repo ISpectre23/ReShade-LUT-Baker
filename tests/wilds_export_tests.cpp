@@ -38,20 +38,46 @@ void run_checks(const fs::path &directory)
         !fs::exists(output), "The size of the native file must not be accepted as the GPU bake size.");
     const auto layout = choose_lattice_layout(wilds_bake_size);
     auto samples = make_identity_lattice(wilds_bake_size, layout.first, layout.second);
-    const float original_green = samples.back().g;
-    for (const float invalid : { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity() })
+    for (auto *channel : { &samples.front().r, &samples.front().g, &samples.front().b,
+             &samples.back().r, &samples.back().g, &samples.back().b })
     {
-        samples.back().g = invalid;
-        require(export_wilds(output, wilds_bake_size, samples, false, false, progress, error) == wilds_export_status::error &&
-            error == "The grading produced invalid colors (NaN or infinity). No LUT was written. Check the selected grading techniques and try again." &&
-            !fs::exists(output), "Non-finite grading must be rejected before conversion.");
+        const float original = *channel;
+        for (const float invalid : { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(),
+                 -std::numeric_limits<float>::infinity() })
+        {
+            *channel = invalid;
+            require(export_wilds(output, wilds_bake_size, samples, true, false, progress, error) == wilds_export_status::error &&
+                !fs::exists(output), "Neutral cannot hide invalid GPU samples.");
+            require(export_wilds(output, wilds_bake_size, samples, false, false, progress, error) == wilds_export_status::error &&
+                error == "The grading produced invalid colors (NaN or infinity). No LUT was written. Check the selected grading techniques and try again." &&
+                !fs::exists(output), "Non-finite grading must be rejected before conversion.");
+            *channel = original;
+        }
     }
-    samples.back().g = original_green;
     const auto outcome = export_wilds(output, wilds_bake_size, samples, true, false, progress, error);
     require(outcome == wilds_export_status::success, error);
     require(read_wilds_tex(output, decoded, error) && decoded == neutral, "Empty grading changed CommonHDR.");
     progress.cancel();
     require(progress.stage.load() == wilds_export_stage::publishing, "Publication must win once it starts.");
+
+    require(matches_wilds_lattice(samples, false) && !matches_wilds_lattice(samples, true),
+        "Compare only with the precision used for this bake.");
+    for (auto &sample : samples)
+        for (auto *channel : { &sample.r, &sample.g, &sample.b })
+            *channel = half_to_float(float_to_half(*channel));
+    require(matches_wilds_lattice(samples, true) && !matches_wilds_lattice(samples, false), "Rounded lattice");
+    wilds_export_progress rounded;
+    const auto half_output = directory / "half.tex.241106027";
+    require(export_wilds(half_output, wilds_bake_size, samples, false, false, rounded, error, true) ==
+        wilds_export_status::success && read_wilds_tex(half_output, decoded, error) && decoded == neutral,
+        "An unchanged FP16 technique must preserve CommonHDR byte for byte.");
+    fs::remove(half_output);
+    for (auto *channel : { &samples.back().r, &samples.back().g, &samples.back().b })
+    {
+        *channel = half_to_float(float_to_half(1.0f) - 1);
+        require(!matches_wilds_lattice(samples, true), "Do not discard a one-step half change.");
+        *channel = 1.0f;
+    }
 
     wilds_export_progress cancelled;
     cancelled.cancel();

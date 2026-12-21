@@ -20,7 +20,7 @@ ctest --test-dir build -C Release --output-on-failure
 
 The add-on is written to `build/Release/ReShadeLUTBaker.addon64`. Release packages contain the add-on, `README.txt` and the repository's `LICENSE`, which holds the project terms, the third-party notices and the CommonHDR attribution.
 
-A Windows GitHub Actions workflow runs the same build and tests.
+The Windows workflow sets `-DREQUIRE_VALIDATION_TESTS=ON` so configuration fails if a Python or NumPy reference test is missing. Local builds can use the same flag.
 
 ## Dependencies
 
@@ -77,6 +77,8 @@ python tools/validate_png.py compare-cube MyGrade.png MyGrade.cube --layout hori
 python tools/validate_rise_tex.py compare-cube MyGrade.tex.28 MyGrade.cube
 ```
 
+If Result reports a 16-bit float bake, use `--tolerance 0.0005` for CUBE identity and `--tolerance 0.000508` for 16-bit PNG identity. Comparing the PNG with a CUBE from the same bake precision isolates PNG quantization. Keep the default tolerances for 32-bit float bakes.
+
 For PNG and Rise, add `--clamp` to `compare-cube` only when the file was exported with **Clamp to 0-1**.
 
 ### Wilds reference tests
@@ -109,7 +111,7 @@ Use an empty folder with about 150 MiB free. Existing files are never overwritte
 
 1. Build x64 Release against the pinned dependencies and run CTest.
 2. Check that the add-on appears in ReShade's **Add-ons** tab with its name, author and description.
-3. Export an identity LUT in every format and validate each file with its tool.
+3. Export identity LUTs for CUBE, PNG and Rise and validate each file with its tool. Use **Export Wilds Neutral** and compare the decoded data with CommonHDR using `check_payload.py empty`.
 4. Compare PNG and Rise against a CUBE of the same size. For Wilds, bake `real.cube` in-game and check it with `check_payload.py` as above.
 5. Switch between all formats and check that each one keeps its settings and file extension.
 6. Check that out-of-range values and invalid custom sizes are rejected, and that **Clamp to 0-1** works.
@@ -117,3 +119,5 @@ Use an empty folder with about 150 MiB free. Existing files are never overwritte
 8. Cancel during shader compilation. No file may be written and the bake must not restart on its own.
 9. In Performance mode, a technique bake must be rejected and an identity export must still work.
 10. Load and compare the exports with the original grading. For Wilds, use the authoring settings from [docs/MONSTER_HUNTER_WILDS.md](docs/MONSTER_HUNTER_WILDS.md) and compare day and night scenes in [Wilds Rehydrated](https://www.nexusmods.com/monsterhunterwilds/mods/50).
+11. With **Save to texture search path** on, export a CUBE and a PNG with one and with several search paths, reload effects and load both with their shaders. Only CUBE and PNG may offer the option. A file with the same name in an earlier search path must be reported.
+12. On Direct3D 9 and Direct3D 12, bake a grade that clearly changes the colors and compare the LUT with the original techniques.

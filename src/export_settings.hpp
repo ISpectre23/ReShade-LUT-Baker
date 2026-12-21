@@ -1,7 +1,10 @@
 #pragma once
 
+#include "texture_destination.hpp"
+
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -52,6 +55,7 @@ struct export_request
     std::string filename;
     bool overwrite = false;
     bool save_to_rehydrated = false;
+    std::optional<texture_destination> textures;
 };
 
 struct export_estimate

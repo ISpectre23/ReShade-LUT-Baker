@@ -27,10 +27,13 @@ struct wilds_conversion_data
 // Reads resources from the module that contains the exporter.
 const wilds_conversion_data &embedded_wilds_data();
 
+[[nodiscard]] bool matches_wilds_lattice(const std::vector<float4> &samples, bool fp16) noexcept;
+
 enum class wilds_export_status { success, cancelled, error };
 
 wilds_export_status export_wilds(const std::filesystem::path &destination, const wilds_lut::Cube &cube,
     bool overwrite, wilds_export_progress &progress, std::string &error);
 wilds_export_status export_wilds(const std::filesystem::path &destination, std::uint32_t bake_size,
-    const std::vector<float4> &samples, bool identity, bool overwrite, wilds_export_progress &progress, std::string &error);
+    const std::vector<float4> &samples, bool identity, bool overwrite, wilds_export_progress &progress,
+    std::string &error, bool fp16 = false);
 }

@@ -47,7 +47,8 @@ does not save your preset. While baking, settings are locked. Cancel export
 works until the file starts being written.
 
 With nothing selected, the button exports an identity LUT (no color change)
-and reports how accurately the bake reproduced it.
+and reports how accurately the GPU reproduced it. For Wilds it becomes
+Export Wilds Neutral and writes the game's Neutral LUT instead.
 
 
 Output formats
@@ -88,10 +89,16 @@ section reports clipping when it occurs.
 
 Find and load your export
 -------------------------
-Files are written to LUT_Bakes inside ReShade's base folder. Use the Open
-button next to Folder to find them. If a file with the same name exists,
-the baker asks first: Keep both adds a suffix such as _001 and Replace file
-overwrites the old file.
+By default, the baker saves files to LUT_Bakes in ReShade's base folder.
+Use Open next to Folder to find them. If the file exists, Keep both adds
+a suffix such as _001 and Replace file overwrites the old file.
+
+For CUBE and PNG, turn on Save to texture search path under Destination
+to save straight to a folder in ReShade's texture search paths. If there
+are several, choose one under Search path. Without this option, copy the
+file from LUT_Bakes to one of those folders. ReShade loads a new or
+replaced file only after you reload effects. If two search paths hold a
+file with the same name, it loads the one in the earlier path.
 
 To apply an export, use a LUT reader or application that supports its
 format and size. No LUT loader is included in this package.
@@ -121,6 +128,11 @@ Troubleshooting and removal
 If the add-on is not listed, check its installation folder and make sure
 your ReShade build has full add-on support. Check ReShade.log for errors.
 
+If you cancel a bake or it times out while ReShade is still loading
+effects, exports stay locked until your settings are confirmed. Once
+effects finish loading, select Check settings. If the check fails, use
+Reload on ReShade's Home tab. Reloading can discard unsaved changes.
+
 If a bake fails, read the message in Result and follow its instructions.
 A technique that cannot compile for the offscreen target cannot be baked.
 
@@ -130,8 +142,7 @@ exported LUT files are not removed.
 
 License and documentation
 -------------------------
-ReShade LUT Baker is source-available under MIT + Commons Clause.
-Published releases up to and including 1.1.0 remain under the MIT License.
+ReShade LUT Baker is released under the MIT License.
 See LICENSE for the terms and third-party notices.
 The ReShade LUT Baker name and logo are not covered by this license. You may
 use them to refer or link to this project, but not to present a modified

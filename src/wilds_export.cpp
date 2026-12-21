@@ -4,6 +4,7 @@
 
 #include <Windows.h>
 
+#include <array>
 #include <cmath>
 #include <stdexcept>
 
@@ -92,33 +93,58 @@ wilds_export_status export_wilds(const std::filesystem::path &destination, const
     return progress.stage.load() == wilds_export_stage::cancelled ? wilds_export_status::cancelled : wilds_export_status::error;
 }
 
+// Compare against the actual upload. Rounding to half is not a grade,
+// but even a single representable step away from that input can be one.
+bool matches_wilds_lattice(const std::vector<float4> &samples, const bool fp16) noexcept
+{
+    constexpr auto side = wilds_bake_size;
+    if (samples.size() != side * side * side)
+        return false;
+    std::array<float, side> axis {};
+    for (std::size_t i = 0; i < side; ++i)
+    {
+        const float value = static_cast<float>(i) / (side - 1);
+        axis[i] = fp16 ? half_to_float(float_to_half(value)) : value;
+    }
+    for (std::size_t i = 0; i < samples.size(); ++i)
+    {
+        const auto &rgb = samples[i];
+        if (rgb.r != axis[i % side] || rgb.g != axis[i / side % side] || rgb.b != axis[i / (side * side)])
+            return false;
+    }
+    return true;
+}
+
 wilds_export_status export_wilds(const std::filesystem::path &destination, const std::uint32_t bake_size,
     const std::vector<float4> &samples, const bool identity, const bool overwrite,
-    wilds_export_progress &progress, std::string &error)
+    wilds_export_progress &progress, std::string &error, const bool fp16)
 {
     if (bake_size != wilds_bake_size || samples.size() != static_cast<std::size_t>(wilds_bake_size) * wilds_bake_size * wilds_bake_size)
     {
         error = "The Wilds bake did not produce the required 64x64x64 color grid. No LUT was written. Try the bake again.";
         return wilds_export_status::error;
     }
+    if (!identity && matches_wilds_lattice(samples, fp16))
+        return export_wilds(destination, wilds_lut::Cube {}, overwrite, progress, error);
+
     wilds_lut::Cube cube;
-    // The GPU already checked the identity samples. Use the empty chain so
-    // floating-point noise in readback cannot change the Neutral payload.
     if (!identity)
     {
         cube.side = static_cast<int>(bake_size);
         cube.samples.reserve(samples.size());
-        for (const auto &sample : samples)
+    }
+    for (std::size_t i = 0; i < samples.size(); ++i)
+    {
+        if ((i % 4096) == 0 && progress.stage.load() == wilds_export_stage::cancelled)
+            return wilds_export_status::cancelled;
+        const auto &sample = samples[i];
+        if (!std::isfinite(sample.r) || !std::isfinite(sample.g) || !std::isfinite(sample.b))
         {
-            if ((cube.samples.size() % 4096) == 0 && progress.stage.load() == wilds_export_stage::cancelled)
-                return wilds_export_status::cancelled;
-            if (!std::isfinite(sample.r) || !std::isfinite(sample.g) || !std::isfinite(sample.b))
-            {
-                error = "The grading produced invalid colors (NaN or infinity). No LUT was written. Check the selected grading techniques and try again.";
-                return wilds_export_status::error;
-            }
-            cube.samples.push_back({ sample.r, sample.g, sample.b });
+            error = "The grading produced invalid colors (NaN or infinity). No LUT was written. Check the selected grading techniques and try again.";
+            return wilds_export_status::error;
         }
+        if (!identity)
+            cube.samples.push_back({ sample.r, sample.g, sample.b });
     }
     return export_wilds(destination, cube, overwrite, progress, error);
 }

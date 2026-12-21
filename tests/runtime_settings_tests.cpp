@@ -291,6 +291,28 @@ int main()
         }), "no old parameter values applied after the context switch");
     }
 
+    // No render event and no later compilation. A check must only read.
+    runtime = runtime_model {};
+    expect(backup.capture(saved), "capture before a missing render event");
+    backup.arm(100);
+    runtime.loading = true;
+    expect(!backup.verify_unchanged(runtime, error) && backup.pending(), "loading is not a successful check");
+    runtime.loading = false;
+    runtime.live.preset = "Other.ini";
+    expect(!backup.verify_unchanged(runtime, error) && backup.pending(), "reject a different preset");
+    runtime.live = saved;
+    std::swap(runtime.live.techniques[0], runtime.live.techniques[1]);
+    expect(!backup.verify_unchanged(runtime, error), "order changed");
+    runtime.live = saved;
+    runtime.live.uniforms.front().words[0] = 0;
+    expect(!backup.verify_unchanged(runtime, error), "unsaved parameter changed");
+    runtime.live = saved;
+    runtime.live.techniques.front().enabled = false;
+    expect(!backup.verify_unchanged(runtime, error) && backup.can_restore(101), "keep the backup for a late reload");
+    runtime.live = saved;
+    expect(backup.verify_unchanged(runtime, error) && !backup.pending() && runtime.writes == 0,
+        "an exact match unlocks exports without writing settings");
+
     auto invalid = saved.uniforms.front();
     invalid.rows = std::numeric_limits<std::uint32_t>::max();
     invalid.columns = std::numeric_limits<std::uint32_t>::max();

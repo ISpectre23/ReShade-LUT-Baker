@@ -335,6 +335,11 @@ bool check_export_space(const export_request &request, std::string &error)
     if (!estimate_export(request, estimate, error))
         return false;
     std::error_code filesystem_error;
+    if (request.textures && !std::filesystem::is_directory(request.directory, filesystem_error))
+    {
+        error = texture_path_missing;
+        return false;
+    }
     auto directory = std::filesystem::absolute(request.directory, filesystem_error);
     while (!filesystem_error && !directory.empty() && !std::filesystem::exists(directory, filesystem_error))
     {

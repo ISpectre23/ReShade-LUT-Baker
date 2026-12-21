@@ -105,6 +105,7 @@ add_library(reshade_lut_core STATIC
   src/bake_control.hpp
   src/cube_lut.cpp
   src/cube_lut.hpp
+  src/export_lifecycle.hpp
   src/export_settings.cpp
   src/export_settings.hpp
   src/png_lut.cpp
@@ -117,6 +118,8 @@ add_library(reshade_lut_core STATIC
   src/runtime_settings.hpp
   src/technique_catalog.hpp
   src/technique_preparation.hpp
+  src/texture_destination.cpp
+  src/texture_destination.hpp
   src/wilds_export.cpp
   src/wilds_lut.cpp
   src/wilds_tex.cpp
@@ -187,7 +190,7 @@ if(BUILD_TESTING)
   endif()
   add_test(NAME rise_tex_tests COMMAND rise_tex_tests)
 
-  foreach(test_name IN ITEMS export_formats_tests png_lut_tests technique_preparation_tests runtime_settings_tests wilds_tex_tests rehydrated_environment_tests)
+  foreach(test_name IN ITEMS export_lifecycle_tests export_formats_tests png_lut_tests technique_preparation_tests runtime_settings_tests wilds_tex_tests rehydrated_environment_tests texture_destination_tests)
     add_executable(${test_name} "tests/${test_name}.cpp")
     target_link_libraries(${test_name} PRIVATE reshade_lut_core)
     target_compile_definitions(${test_name} PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -208,6 +211,8 @@ if(BUILD_TESTING)
 
   find_package(Python3 3.10 COMPONENTS Interpreter OPTIONAL_COMPONENTS NumPy)
   if(Python3_Interpreter_FOUND)
+    add_test(NAME addon_lifetime
+      COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_addon_lifetime.py" "$<TARGET_FILE:ReShadeLUTBaker>")
     if(Python3_NumPy_FOUND)
       add_test(NAME wilds_conversion_reference
         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/wilds/check_regression.py"
@@ -224,4 +229,13 @@ if(BUILD_TESTING)
       COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_writer_fixtures.py" "$<TARGET_FILE:rise_tex_fixtures>"
     )
   endif()
+endif()
+
+option(REQUIRE_VALIDATION_TESTS "Require the Python and NumPy reference tests" OFF)
+if(REQUIRE_VALIDATION_TESTS)
+  foreach(required_test IN ITEMS python_validator_tests wilds_conversion_reference writer_fixture_reference)
+    if(NOT TEST ${required_test})
+      message(FATAL_ERROR "Missing ${required_test}. Enable testing and install Python 3.10+ and NumPy.")
+    endif()
+  endforeach()
 endif()
