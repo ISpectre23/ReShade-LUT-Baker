@@ -83,7 +83,7 @@ For PNG and Rise, add `--clamp` to `compare-cube` only when the file was exporte
 
 ### Wilds reference tests
 
-With Python and NumPy available at configure time, CTest checks the three Neutral cases and the `soft`, `vivid` and `real` gradings in `tests/wilds/fixtures/`. The test writes actual TEX files, decodes them and compares their data with the Python references. It also checks `real` with the input rounded to 32-bit float, as it comes back from the GPU.
+With Python and NumPy available at configure time, CTest checks the three Neutral cases and the `soft`, `vivid` and `real` gradings in `tests/wilds/fixtures/`. The test writes actual TEX files, decodes them and compares their data with the Python references. It also checks `real` with the input rounded to 32-bit float, as it comes back from the GPU. The test also compares the color model with colors measured in the game that weren't used to build it.
 
 ```powershell
 ctest --test-dir build -C Release -R wilds --output-on-failure

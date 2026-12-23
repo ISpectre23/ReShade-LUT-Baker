@@ -8,8 +8,22 @@ import sys
 import tempfile
 import time
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from check_payload import FIXTURES, REGRESSION, check, fixture
+from check_payload import FIXTURES, REGRESSION, check, delta, fixture, load_model
+from wilds_reference_math import cubic
+
+
+def check_color_model(manifest):
+    # The reference exports use this same model. These measurements are independent of it.
+    rows = np.frombuffer(fixture(manifest, "measured_near_gray.bin"), "<f8").reshape(227, 6)
+    predicted = cubic(rows[:, :3], load_model(manifest))
+    errors = delta(predicted, rows[:, 3:])
+    p95, maximum = np.quantile(errors, .95), errors.max()
+    print(f"Near-gray measurements (Delta E00): p95={p95:.6f}, max={maximum:.6f}", flush=True)
+    if not (p95 <= .7 and maximum <= 1):
+        raise RuntimeError("Wilds color model exceeds the near-gray limits (p95 <= 0.7, max <= 1).")
 
 
 def main():
@@ -21,6 +35,7 @@ def main():
     manifest = json.loads((REGRESSION / "manifest.json").read_bytes())
     for name in manifest["files"]:
         fixture(manifest, name)
+    check_color_model(manifest)
 
     def run(directory):
         for case in ("identity17", "identity33", "empty", "soft", "vivid", "real", "real_float"):

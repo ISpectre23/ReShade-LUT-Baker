@@ -609,7 +609,7 @@ bool release_gpu_resources(gpu_resources &gpu, const bool teardown_after_runtime
 constexpr char gpu_sync_failure[] = "The baker couldn't safely finish the GPU operation. No LUT was written. Restart the game before baking again.";
 constexpr char graphics_failure[] = "The baker can't use this graphics configuration. No LUT was written. Check the Log tab for the graphics error.";
 constexpr char gpu_timeout[] = "The GPU did not finish the bake in time. No LUT was written. Try again when the export button returns.";
-constexpr char incomplete_report[] = "The baker couldn't report how this export ended. If the file is in the output folder, it's complete.";
+constexpr char incomplete_report[] = "The baker couldn't report how this export ended. If the file was saved around the time of this message, the export is complete.";
 
 // Keep the renderer's diagnostic in the log even when several errors share one panel message.
 struct gpu_error

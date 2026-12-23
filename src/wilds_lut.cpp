@@ -364,11 +364,15 @@ Rgb invert(const Rgb &base, const Rgb &wanted, const Rgb &wanted_lab,
     return best;
 }
 
-Rgb prefer_neutral(const Rgb &base, Rgb result, const Rgb &wanted_lab, const std::vector<Rgb> &model)
+Rgb prefer_neutral(const Rgb &base, Rgb result, const Rgb &wanted, const Rgb &wanted_lab,
+                   const std::vector<Rgb> &model)
 {
-    const double ceiling = de00(lab(response(model, result)), wanted_lab) + .15;
+    const double closest = de00(lab(response(model, result)), wanted_lab);
     for (int pass = 0; pass < 2; ++pass)
-        for (int channel = 0; channel < 3; ++channel)
+        for (int channel = 0; channel < 3; ++channel) {
+            // Many slot values give the same black channel. Stay closer to Neutral there,
+            // because the game interpolates between texels and would darken their neighbors.
+            const double ceiling = closest + (wanted[channel] < 1.0/255 ? .6 : .15);
             for (int i = 0; i < 20; ++i) {
                 const double fraction = i == 19 ? .05 : 1 + i*((.05-1)/19);
                 Rgb trial = result;
@@ -378,6 +382,7 @@ Rgb prefer_neutral(const Rgb &base, Rgb result, const Rgb &wanted_lab, const std
                 if (de00(lab(response(model, trial)), wanted_lab) <= ceiling)
                     result = trial;
             }
+        }
     return result;
 }
 
@@ -460,7 +465,7 @@ std::vector<Rgb> read_model(const Bytes &data)
     static_assert(sizeof(double) == 8 && std::numeric_limits<double>::is_iec559);
     std::vector<Rgb> model(model_side*model_side*model_side);
     if (data.size() != model.size()*3*8)
-        throw std::invalid_argument("F v1 must have 17^3 interleaved RGB doubles.");
+        throw std::invalid_argument("F v2 must have 33^3 interleaved RGB doubles.");
     std::size_t offset = 0;
     for (Rgb &sample : model)
         for (double &value : sample) {
@@ -469,7 +474,7 @@ std::vector<Rgb> read_model(const Bytes &data)
                 bits |= std::uint64_t(data[offset++]) << (8*byte);
             std::memcpy(&value, &bits, sizeof(value));
             if (!std::isfinite(value))
-                throw std::invalid_argument("F v1 contains nonfinite values.");
+                throw std::invalid_argument("F v2 contains nonfinite values.");
         }
     return model;
 }
@@ -487,7 +492,7 @@ Result convert(const Cube &grade, const Bytes &neutral, const std::vector<Rgb> &
         !std::all_of(model.begin(), model.end(), [](const Rgb &p) {
             return std::all_of(p.begin(), p.end(), [](double v) { return std::isfinite(v); });
         }))
-        throw std::invalid_argument("Invalid F v1 lattice.");
+        throw std::invalid_argument("Invalid F v2 lattice.");
     const auto original = read_neutral(neutral);
     if (identity(grade)) {
         if (!notify(Phase::convert, original.size(), original.size()))
@@ -522,7 +527,7 @@ Result convert(const Cube &grade, const Bytes &neutral, const std::vector<Rgb> &
             if (max_difference(target, value) > 1e-12) {
                 const Rgb target_lab = lab(target);
                 const Rgb best = invert(entry->first, target, target_lab, model, seeds);
-                entry->second = prefer_neutral(entry->first, best, target_lab, model);
+                entry->second = prefer_neutral(entry->first, best, target, target_lab, model);
             }
         }
         const auto offset = texel_offset(i);

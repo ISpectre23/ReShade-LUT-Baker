@@ -50,11 +50,15 @@ def delta(colors, target):
 
 
 def fixture(manifest, name):
-    directory = ROOT / "fixtures" if name in ("CommonHDR.rgba16f", "f_v1.bin") else FIXTURES
+    directory = ROOT / "fixtures" if name in ("CommonHDR.rgba16f", "f_v2.bin") else FIXTURES
     data = (directory / name).read_bytes()
     if digest(data) != manifest["files"][name]:
         raise ValueError(f"Fixture SHA-256 mismatch: {name}")
     return data
+
+
+def load_model(manifest):
+    return np.frombuffer(fixture(manifest, "f_v2.bin"), "<f8").reshape(33, 33, 33, 3)
 
 
 def check(case, path, decoder=None, codec=None, *, reference_regression=False):
@@ -73,7 +77,7 @@ def check(case, path, decoder=None, codec=None, *, reference_regression=False):
         changed_count = int(changed.sum())
         result["identical_texels"] = len(changed) - changed_count
         table = rgb(actual)
-        model = np.frombuffer(fixture(manifest, "f_v1.bin"), "<f8").reshape(17, 17, 17, 3)
+        model = load_model(manifest)
         intended = np.frombuffer(fixture(manifest, info["targets"]), "<f8").reshape(-1, 3)
         actual_error = delta(cubic(table.reshape(-1, 3)[changed], model), intended[changed])
         golden_error = delta(cubic(rgb(golden).reshape(-1, 3)[changed], model), intended[changed])

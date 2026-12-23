@@ -59,7 +59,7 @@ Wilds applies this LUT before the rest of its color processing, so the file cann
 1. The baker always samples the ReShade grading at 64³.
 2. For each CommonHDR entry, the model predicts the color it shows on screen.
 3. The baked grading is applied to that color, and the result is clamped to 0–1.
-4. The converter searches for the 16-bit float entry that shows that graded color on screen. Among entries within 0.15 ΔE00 of the best match, it keeps the one closest to Neutral, so neighboring entries stay smooth.
+4. The converter searches for the 16-bit float entry that shows that graded color on screen. Among entries within 0.15 ΔE00 of the best match, it keeps the one closest to Neutral, so neighboring entries stay smooth. If the grading turns a channel black, that margin is 0.6 ΔE00 for that channel, because many different values look the same there.
 
 Non-finite bake values are rejected. Identity and empty grading return CommonHDR unchanged, byte for byte.
 

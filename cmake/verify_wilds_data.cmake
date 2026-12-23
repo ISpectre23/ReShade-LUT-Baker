@@ -6,4 +6,4 @@ function(verify_fixture name expected)
 endfunction()
 
 verify_fixture(CommonHDR.rgba16f 8ab0fb20a2e38f8d26aed72bc85b162ebbeb58046ceccd93219169af74a61540)
-verify_fixture(f_v1.bin c854ce3169f1dd0952dc38bef17268a87307b786b0c1a9e4acc2902cb246159c)
+verify_fixture(f_v2.bin 829361cba712374632692867ebaf2e4c551f17080295687de4788506c89be257)

@@ -93,7 +93,7 @@ set(WILDS_FIXTURES_DIR "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 set(WILDS_RESOURCES "${CMAKE_CURRENT_BINARY_DIR}/wilds_resources.rc")
 configure_file(cmake/wilds_resources.rc.in "${WILDS_RESOURCES}" @ONLY)
 set_property(SOURCE "${WILDS_RESOURCES}" APPEND PROPERTY OBJECT_DEPENDS
-  "${WILDS_FIXTURES_DIR}/CommonHDR.rgba16f;${WILDS_FIXTURES_DIR}/f_v1.bin")
+  "${WILDS_FIXTURES_DIR}/CommonHDR.rgba16f;${WILDS_FIXTURES_DIR}/f_v2.bin")
 # Check even on an incremental build, before any target embeds the files.
 add_custom_target(verify_wilds_data
   COMMAND "${CMAKE_COMMAND}" "-DFIXTURES_DIR=${WILDS_FIXTURES_DIR}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/verify_wilds_data.cmake"

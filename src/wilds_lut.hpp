@@ -13,7 +13,7 @@ using Rgb = std::array<double, 3>;
 using Bytes = std::vector<std::uint8_t>;
 
 inline constexpr int neutral_side = 33;
-inline constexpr int model_side = 17;
+inline constexpr int model_side = 33;
 inline constexpr std::size_t row_pitch = 512;
 inline constexpr std::size_t payload_size = neutral_side * neutral_side * row_pitch;
 inline constexpr std::string_view neutral_sha256 =
@@ -44,7 +44,7 @@ struct Result {
 // R varies fastest in Cube. A whitespace-only chain is an identity.
 Cube parse_cube(std::string_view text);
 
-// The model contains 17^3 interleaved RGB doubles, with B varying fastest.
+// The model contains 33^3 interleaved RGB doubles, with B varying fastest.
 std::vector<Rgb> read_model(const Bytes &little_endian_f64);
 
 // Validate the SHA-256 of Neutral before calling. The module checks its layout and values.

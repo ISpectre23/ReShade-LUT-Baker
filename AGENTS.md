@@ -53,7 +53,7 @@ Always check ReShade's add-on API before you write or change code that talks to 
 - Files are written on the writer thread, not in a ReShade callback or while the panel draws. Long work checks for cancellation, as the Wilds conversion does.
 - Report errors in the Result section and through `log_message`. A failed bake writes no LUT. Never hide a failed settings recovery: it stays visible in Result and in the log.
 - `src/wilds_lut.cpp` is compiled with strict floating point (`/fp:strict`, no fast-math or FMA contraction). Keep it that way: the regression test compares its output with the Python reference in `tools/wilds_reference_math.py`. `src/wilds_lut.cpp` and `src/wilds_lut.hpp` are the same files as Wilds Rehydrated's reference converter. Don't change them unless the task asks, and report any change so the mod can follow.
-- The build checks the SHA-256 of `fixtures/CommonHDR.rgba16f` and `fixtures/f_v1.bin` before embedding them. Don't change these files.
+- The build checks the SHA-256 of `fixtures/CommonHDR.rgba16f` and `fixtures/f_v2.bin` before embedding them. Don't change these files.
 - Keep these names in step with Rise Rehydrated and Wilds Rehydrated: the paths in `rehydrated_environment.cpp` that detect each mod (`reframework/autorun/<Mod>.lua`, `reframework/autorun/<Mod>/custom_luts.lua` and `natives/STM/<mod>/custom_lut`). The mods keep them for the baker. If a task needs to change one, stop and say so.
 - Write code comments in plain English and explain why, not what. A developer who never followed the project must understand them. No version numbers, task names, agent names, tickets, TODOs, archive paths, measurements or team decisions.
 - Match the surrounding code style.
