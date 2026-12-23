@@ -1,4 +1,5 @@
 #include "export_settings.hpp"
+#include "cube_lut.hpp"
 #include "wilds_tex.hpp"
 
 #include <Windows.h>
@@ -60,7 +61,7 @@ bool validate_output_filename(const std::string_view value, std::string &normali
     normalized.assign(value.begin(), value.end());
     if (normalized == "." || normalized.find("..") != std::string::npos)
     {
-        error = "Use a file name only, without path traversal.";
+        error = "The file name can't be a single dot or contain two dots in a row.";
         return false;
     }
     while (!normalized.empty() && (normalized.back() == ' ' || normalized.back() == '.'))
@@ -78,7 +79,7 @@ bool validate_output_filename(const std::string_view value, std::string &normali
     if (normalized == "." || normalized == ".." || contains_control_character ||
         normalized.find_first_of("<>:\"/\\|?*") != std::string::npos || normalized.find("..") != std::string::npos)
     {
-        error = "Use a file name only: no path separators, '..' or Windows-reserved characters.";
+        error = "The file name can't include a folder path or any of these characters: < > : \" / \\ | ? *";
         return false;
     }
 
@@ -94,22 +95,17 @@ bool validate_output_filename(const std::string_view value, std::string &normali
         normalized += suffix;
     else if (!ends_with(normalized, suffix))
     {
-        error = "The file name must end in " + suffix + " (lowercase), or have no extension so it is added automatically.";
+        error = "End the file name with " + suffix + " in lowercase. The baker adds it automatically only if the name contains no dots.";
         return false;
     }
     // Reject embedded export suffixes so switching formats cannot produce
     // compound names such as .cube.tex.28.
-    if (format == output_format::rise_tex && ends_with(normalized.substr(0, normalized.size() - suffix.size()), ".cube"))
-    {
-        error = "Use a Rise basename without the .cube extension.";
-        return false;
-    }
     const auto basename = normalized.substr(0, normalized.size() - suffix.size());
     for (const char *const other_suffix : { ".cube", ".png", ".tex.28", ".tex.241106027" })
     {
         if (suffix != other_suffix && ends_with(basename, other_suffix))
         {
-            error = "The name contains another export format's extension. Use a name without extension or the matching one.";
+            error = std::string("Remove ") + other_suffix + " and keep " + suffix + ".";
             return false;
         }
     }
@@ -122,10 +118,15 @@ bool validate_output_filename(const std::string_view value, std::string &normali
     });
     const bool numbered_device = stem.size() == 4 && stem[3] >= '1' && stem[3] <= '9' &&
         (stem.compare(0, 3, "COM") == 0 || stem.compare(0, 3, "LPT") == 0);
-    if (stem.empty() || stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL" ||
+    if (stem.empty())
+    {
+        error = "Enter a name before the first dot.";
+        return false;
+    }
+    if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL" ||
         stem == "CLOCK$" || stem == "CONIN$" || stem == "CONOUT$" || numbered_device)
     {
-        error = "The output filename is reserved by Windows.";
+        error = "Windows reserves this file name. Enter a different name.";
         return false;
     }
     return true;
@@ -251,7 +252,7 @@ bool validate_export_preferences(const export_preferences &preferences, std::str
         }
         if (preferences.png_distribution == png_layout::square && preferences.png_size != 16 && preferences.png_size != 64)
         {
-            error = "Square tiles only supports sizes 16 and 64. Choose one of those, or switch to Horizontal strip.";
+            error = u8"For Square tiles, choose 16\u00B3 or 64\u00B3. For other sizes, use Horizontal strip.";
             return false;
         }
     }
@@ -278,7 +279,8 @@ bool estimate_export(const export_request &request, export_estimate &estimate, s
         return false;
     }
     estimate.samples = static_cast<std::uint64_t>(request.lattice_size) * request.lattice_size * request.lattice_size;
-    estimate.float_buffer_bytes = estimate.samples * 16;
+    const auto [width, height] = choose_lattice_layout(request.lattice_size);
+    estimate.float_buffer_bytes = static_cast<std::uint64_t>(width) * height * sizeof(float4);
     switch (request.format)
     {
     case output_format::cube:
@@ -318,18 +320,31 @@ bool estimate_export(const export_request &request, export_estimate &estimate, s
     return false;
 }
 
-bool check_export_capacity(const std::uint64_t available, const export_estimate &estimate, std::string &error)
+static std::string space_error(const space_check stage, const char *problem, const char *action)
+{
+    return std::string(problem) + (stage == space_check::before_write ? " No LUT was written. " : " ") + action;
+}
+
+std::string texture_path_missing(const space_check stage)
+{
+    return space_error(stage, "The selected texture folder is no longer available.",
+        "Choose another destination or review Texture search paths in Settings.");
+}
+
+bool check_export_capacity(const std::uint64_t available, const export_estimate &estimate, std::string &error,
+    const space_check stage)
 {
     constexpr std::uint64_t reserve = 16 * 1024 * 1024;
     if (estimate.file_bytes == 0 || available < estimate.file_bytes || available - estimate.file_bytes < reserve)
     {
-        error = "Not enough free space for this export and a 16 MiB safety reserve. No file was written. Free space or choose a smaller size.";
+        error = space_error(stage, "There isn't enough free space for this export and the 16 MiB reserve.",
+            "Free up space on the drive that contains the output folder.");
         return false;
     }
     return true;
 }
 
-bool check_export_space(const export_request &request, std::string &error)
+bool check_export_space(const export_request &request, std::string &error, const space_check stage)
 {
     export_estimate estimate;
     if (!estimate_export(request, estimate, error))
@@ -337,7 +352,7 @@ bool check_export_space(const export_request &request, std::string &error)
     std::error_code filesystem_error;
     if (request.textures && !std::filesystem::is_directory(request.directory, filesystem_error))
     {
-        error = texture_path_missing;
+        error = texture_path_missing(stage);
         return false;
     }
     auto directory = std::filesystem::absolute(request.directory, filesystem_error);
@@ -351,14 +366,16 @@ bool check_export_space(const export_request &request, std::string &error)
     const auto capacity = filesystem_error || directory.empty() ? std::filesystem::space_info {} : std::filesystem::space(directory, filesystem_error);
     if (!filesystem_error && !directory.empty() && !std::filesystem::is_directory(directory, filesystem_error))
     {
-        error = "The output path contains a file where a folder is needed. No file was written. Move or rename the file blocking the output folder.";
+        error = space_error(stage, "A file blocks the path to the output folder.",
+            "Move or rename that file and try again.");
         return false;
     }
     if (filesystem_error || directory.empty() || capacity.available == static_cast<std::uintmax_t>(-1))
     {
-        error = "Cannot check free space in the output folder. No file was written. Check the folder's permissions and storage availability.";
+        error = space_error(stage, "The baker couldn't check free space for the output folder.",
+            "Make sure the drive is connected and you can access the folder.");
         return false;
     }
-    return check_export_capacity(capacity.available, estimate, error);
+    return check_export_capacity(capacity.available, estimate, error, stage);
 }
 }

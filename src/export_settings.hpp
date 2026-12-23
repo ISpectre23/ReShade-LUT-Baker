@@ -81,6 +81,11 @@ struct export_estimate
     const std::filesystem::path &directory, export_request &request, std::string &error);
 [[nodiscard]] bool validate_export_preferences(const export_preferences &preferences, std::string &error);
 [[nodiscard]] bool estimate_export(const export_request &request, export_estimate &estimate, std::string &error);
-[[nodiscard]] bool check_export_capacity(std::uint64_t available, const export_estimate &estimate, std::string &error);
-[[nodiscard]] bool check_export_space(const export_request &request, std::string &error);
+enum class space_check { before_bake, before_write };
+
+[[nodiscard]] std::string texture_path_missing(space_check stage = space_check::before_bake);
+[[nodiscard]] bool check_export_capacity(std::uint64_t available, const export_estimate &estimate, std::string &error,
+    space_check stage = space_check::before_bake);
+[[nodiscard]] bool check_export_space(const export_request &request, std::string &error,
+    space_check stage = space_check::before_bake);
 }

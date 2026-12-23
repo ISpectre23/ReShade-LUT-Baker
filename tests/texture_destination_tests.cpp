@@ -66,11 +66,23 @@ void check_lookup(const fs::path &root)
     fs::create_directory(later);
     const auto paths = resolve_texture_search_paths({"early/**", "chosen", "late"}, root);
     std::ofstream(later / "lut.png").put('x');
-    require(find_shadowing_texture(paths, 1, "lut.png", 100).match.empty(), "Later folders cannot shadow an export.");
+    const auto clear = describe_texture_load(find_shadowing_texture(paths, 1, "lut.png", 100));
+    require(clear.warning.empty() && clear.reload_hint && std::string(clear.reload_hint) ==
+        "Set your shader to use this file name, then select Reload on ReShade's Home tab.",
+        "Only an export with no earlier match should suggest reloading.");
     const auto nested = first / "one" / "two" / "three" / "lut.png";
     std::ofstream(nested).put('x');
-    require(find_shadowing_texture(paths, 1, "lut.png", 2).incomplete, "Stop at the recursive entry budget.");
-    require(find_shadowing_texture(paths, 1, "lut.png", 3).match == nested, "Probe each recursive directory in order.");
+    const auto incomplete = describe_texture_load(find_shadowing_texture(paths, 1, "lut.png", 2));
+    require(!incomplete.reload_hint && incomplete.warning ==
+        "The LUT was saved. The baker couldn't check all earlier texture search paths. "
+        "Look for a file with the same name in those folders before reloading effects.",
+        "An incomplete search must warn without suggesting a reload.");
+    const auto conflict = describe_texture_load(find_shadowing_texture(paths, 1, "lut.png", 3));
+    require(!conflict.reload_hint && conflict.warning ==
+        "The LUT was saved, but ReShade will load " + nested.u8string() +
+        " instead, because that folder comes first in the texture search paths. "
+        "Export under a different name, set that name in your shader and select Reload on the Home tab.",
+        "An earlier match must identify the file instead of showing the normal reload hint.");
     const auto direct = resolve_texture_search_paths({"early", "chosen"}, root);
     require(find_shadowing_texture(direct, 1, "lut.png", 100).match.empty(), "Direct searches ignore subdirectories.");
     texture_destination destination;
@@ -127,7 +139,12 @@ void check_writers(const fs::path &root)
     require(find_shadowing_texture(paths, 1, unique.filename(), 100).match == root / "other" / unique.filename(),
         "Check the actual name written by Keep both.");
     fs::remove_all(request.directory);
-    require(!check_export_space(request, error) && error == texture_path_missing, "Report a missing texture folder.");
+    require(!check_export_space(request, error) && error ==
+        "The selected texture folder is no longer available. Choose another destination or review Texture search paths in Settings.",
+        "Missing folder before the bake.");
+    require(!check_export_space(request, error, space_check::before_write) && error ==
+        "The selected texture folder is no longer available. No LUT was written. Choose another destination or review Texture search paths in Settings.",
+        "Missing folder after the bake.");
     require(!write_cube() && !write_png() && !fs::exists(request.directory), "Neither writer may recreate a missing search path.");
 }
 }

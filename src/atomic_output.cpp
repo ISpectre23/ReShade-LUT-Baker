@@ -50,7 +50,7 @@ bool write_file_atomic(const std::filesystem::path &destination, const bool over
     }
     if (!overwrite && exists)
     {
-        error = "The destination already exists.";
+        error = "A file with this name already exists. No LUT was written. Enter another file name or export again and choose Keep both.";
         return false;
     }
 
@@ -72,7 +72,8 @@ bool write_file_atomic(const std::filesystem::path &destination, const bool over
         const DWORD code = GetLastError();
         if (code != ERROR_FILE_EXISTS && code != ERROR_ALREADY_EXISTS)
         {
-            error = "Unable to create the temporary LUT file (Windows error " + std::to_string(code) + ").";
+            error = "The baker couldn't create a temporary file in the output folder (Windows error " +
+                std::to_string(code) + "). No LUT was written. Check that you can write to that folder.";
             return false;
         }
     }
@@ -95,7 +96,7 @@ bool write_file_atomic(const std::filesystem::path &destination, const bool over
     stream.flush();
     if (!stream)
     {
-        error = "The LUT write failed before all samples were committed.";
+        error = "The baker couldn't finish saving the file. No LUT was written. Check how much free space is left on the output drive and try again.";
         return false;
     }
     stream.close();
@@ -114,9 +115,12 @@ bool write_file_atomic(const std::filesystem::path &destination, const bool over
     if (!MoveFileExW(temporary.path.c_str(), destination.c_str(), flags))
     {
         const DWORD code = GetLastError();
-        error = "Unable to install output file (Windows error " + std::to_string(code) + ").";
         if (!overwrite && (code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS))
-            error += " The destination already exists.";
+            error = "A file with this name already exists (Windows error " + std::to_string(code) +
+                "). No LUT was written. Enter another file name or export again and choose Keep both.";
+        else
+            error = "The baker couldn't save the file (Windows error " + std::to_string(code) +
+                "). No LUT was written. Check that you can write to the output folder and that no other program has the file open.";
         return false;
     }
     temporary.owned = false;

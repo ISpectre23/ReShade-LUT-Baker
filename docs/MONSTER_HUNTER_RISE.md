@@ -1,14 +1,14 @@
 # Monster Hunter Rise
 
-The add-on exports Rise's native LUT format. Grade over the game's neutral LUT, called Neutral here. The result loads like any other Rise LUT: with [Rise Rehydrated](https://www.nexusmods.com/monsterhunterrise/mods/3993), loose files in `natives`, a PAK or another mod. The add-on does not modify the game.
+The add-on exports Rise's native LUT format. Grade over the game's neutral LUT, called Neutral here. The result loads like any other Rise LUT: with [Rise Rehydrated](https://www.nexusmods.com/monsterhunterrise/mods/3993), loose files in `natives`, a PAK or another mod. The add-on only writes the file.
 
 ## Usage
 
-1. **Show Neutral.** In Rise Rehydrated's **LUT Manager**, turn on **LUT replacement**, select **Neutral** as the **Replacement LUT** and leave **All detected LUT slots** on. With another method, replace the game's LUTs with its neutral LUT, `systems/rendering/ColorCubeLinear.tex.28`. A look graded over another LUT will not match in game, because the exported LUT replaces the game's grading instead of adding to it.
-2. **Grade and bake.** Set up your look in ReShade while Neutral is active. Choose **Monster Hunter Rise**, select only your grading techniques and bake.
-3. **Load it.** With **Save to Rise Rehydrated** on, the file goes straight to the mod's custom LUT folder. Otherwise, copy it from `LUT_Bakes` to `natives\STM\rise_rehydrated\custom_lut` in the game folder, or load it with your own method. In Rise Rehydrated, press **Refresh custom LUTs** and select the file as the **Replacement LUT**. It is listed with its name, for example **Custom - MyGrade**. Turn off your ReShade grading so the look is not applied twice. Custom LUTs need REFramework's **Enable Loose File Loader** (LooseFileLoader section).
+1. **Show Neutral.** In Rise Rehydrated's **LUT Manager**, turn on **LUT replacement** and select **Neutral** as the **Replacement LUT**. Keep **All detected LUT slots** on and **Use LUT overrides** off while grading and comparing the results. With another method, replace the game's LUTs with its neutral LUT, `systems/rendering/ColorCubeLinear.tex.28`. A look graded over another LUT will not match in game, because the exported LUT replaces the game's grading instead of adding to it.
+2. **Grade and bake.** Set up your look in ReShade while Neutral is active. In the baker, choose **Monster Hunter Rise** and select only your grading techniques. To save straight to the mod, turn on **Save to Rise Rehydrated**, which appears when the add-on finds it. Then bake.
+3. **Load it.** If you didn't save it to the mod, copy it from `LUT_Bakes` to `natives\STM\rise_rehydrated\custom_lut` in the game folder, or load it with your own method. In Rise Rehydrated, press **Refresh custom LUTs** and select the file as the **Replacement LUT**. It is listed with its name, for example **Custom - MyGrade**. Turn off your ReShade grading so the look is not applied twice. If you use LUT overrides, turn **Use LUT overrides** back on. Custom LUTs need REFramework's **Enable Loose File Loader** (LooseFileLoader section).
 
-Refresh does not reload a file the game has already loaded, so restart Rise after replacing one. **Save to Rise Rehydrated** appears when the add-on finds the mod.
+If you replace a LUT that Rise has already loaded, restart Rise to use the new version. **Refresh custom LUTs** updates the list but does not reload that file.
 
 ## Format reference
 

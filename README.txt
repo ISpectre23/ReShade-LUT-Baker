@@ -10,7 +10,7 @@ Requirements
 ------------
 - Windows x64.
 - ReShade 6.8.0 or newer, with full add-on support.
-- Performance mode turned off when baking techniques.
+- Performance Mode turned off when baking techniques.
 
 The add-on is built for ReShade 6.8.0. Newer versions must remain compatible
 with its add-on interface.
@@ -78,8 +78,9 @@ Monster Hunter Wilds (.tex.241106027)
   Wilds needs a specific grading setup, so read its guide before baking
   for it.
 
-The baker does not modify the game. The guides for each game, with how to
-grade, bake and load the LUT, are in the docs folder on GitHub:
+The baker only writes the file. A LUT manager or mod loader applies it in
+the game. The guides for each game, with how to grade, bake and load the
+LUT, are in the docs folder on GitHub:
 https://github.com/ISpectre23/ReShade-LUT-Baker/tree/main/docs
 
 PNG and Rise only store values in 0-1. Values outside that range are
@@ -90,15 +91,19 @@ section reports clipping when it occurs.
 Find and load your export
 -------------------------
 By default, the baker saves files to LUT_Bakes in ReShade's base folder.
-Use Open next to Folder to find them. If the file exists, Keep both adds
-a suffix such as _001 and Replace file overwrites the old file.
+If the file exists, Keep both adds a suffix such as _001 and Replace file
+overwrites the old file. In Result, select Open output folder to find the
+exported file or Copy file name to use its name in a shader.
 
-For CUBE and PNG, turn on Save to texture search path under Destination
-to save straight to a folder in ReShade's texture search paths. If there
-are several, choose one under Search path. Without this option, copy the
-file from LUT_Bakes to one of those folders. ReShade loads a new or
-replaced file only after you reload effects. If two search paths hold a
-file with the same name, it loads the one in the earlier path.
+For CUBE and PNG, Save to texture search path appears under Destination
+when the baker finds an available folder in ReShade's Texture search
+paths. Turn it on to save there. If several folders are available, choose
+one under Search path. You can also copy the file from LUT_Bakes to a
+texture folder.
+
+Set the file name in your shader and select Reload on ReShade's Home tab
+after adding or replacing a file. If two search paths contain a file with
+the same name, ReShade loads the one in the earlier path.
 
 To apply an export, use a LUT reader or application that supports its
 format and size. No LUT loader is included in this package.
@@ -119,19 +124,22 @@ that depend on buffer size, format, color space or sRGB conversion (how
 color values are read and written) can behave differently, especially
 with high dynamic range (HDR) output.
 Time-dependent shader inputs are not frozen, and other add-ons can affect
-rendering. Compare the exported LUT with the original grading before
-relying on it.
+rendering. To compare the results, place the LUT shader where the grading
+ran. Turn off the original grading techniques when you enable the LUT shader.
 
 
 Troubleshooting and removal
 ---------------------------
-If the add-on is not listed, check its installation folder and make sure
-your ReShade build has full add-on support. Check ReShade.log for errors.
+If the add-on is not listed, make sure you installed ReShade with full
+add-on support. The file must be in the folder set in Add-on search path,
+on the same tab (.\ is ReShade's base folder). ReShade.log shows loading
+errors.
 
-If you cancel a bake or it times out while ReShade is still loading
-effects, exports stay locked until your settings are confirmed. Once
-effects finish loading, select Check settings. If the check fails, use
-Reload on ReShade's Home tab. Reloading can discard unsaved changes.
+If you cancel a bake or it times out while ReShade is loading effects,
+exports stay locked until your settings are confirmed. When effects
+finish loading, select Check settings. If the check fails, note any
+unsaved changes before using Reload on ReShade's Home tab. Reload can
+discard them.
 
 If a bake fails, read the message in Result and follow its instructions.
 A technique that cannot compile for the offscreen target cannot be baked.

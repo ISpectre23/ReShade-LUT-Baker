@@ -88,6 +88,8 @@ int main()
     {
         samples[100].r = invalid;
         expect(!prepare_png_lut(16, samples, png_layout::horizontal, range_policy::clamp, image, metrics, error) && image.pixels.empty(), "non-finite RGB always fails");
+        expect(error == "The grading produced non-finite values (NaN or infinity) at sample 100. No LUT was written. Bake one technique at a time to see which ones fail.",
+            "PNG grading error reports the sample and suggests isolating techniques");
         expect(!prepare_png_lut(16, samples, png_layout::horizontal, range_policy::clamp, image, metrics, error, png_bit_depth::sixteen) &&
             image.pixels.empty(), "16-bit non-finite RGB always fails");
     }
@@ -150,7 +152,7 @@ int main()
     if (lock != INVALID_HANDLE_VALUE)
     {
         expect(!write_png_lut_atomic(output, 16, samples, png_layout::horizontal, range_policy::reject, metadata, metrics, error,
-            png_bit_depth::sixteen, true) && error.find("Unable to install output file") != std::string::npos,
+            png_bit_depth::sixteen, true) && error.find("The baker couldn't save the file (Windows error ") != std::string::npos,
             "locked destination makes the final PNG rename fail");
         CloseHandle(lock);
         expect(read_bytes(output) == original, "failed PNG replacement preserves the original bytes");

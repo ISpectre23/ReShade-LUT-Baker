@@ -277,7 +277,8 @@ bool write_wilds_tex_atomic(const std::filesystem::path &destination, const std:
         std::vector<std::uint8_t> decoded;
         if (!read_wilds_tex(temporary, decoded, failure) || decoded != payload)
         {
-            failure = "The Wilds TEX did not match the converted data after decoding. No LUT was published. " + failure;
+            const char *message = "The baker couldn't verify the colors in the Wilds file. No LUT was written.";
+            failure = failure.empty() ? message : std::string(message) + " " + failure;
             return false;
         }
         return !begin_publish || begin_publish();

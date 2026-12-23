@@ -10,7 +10,7 @@
 namespace lut_baker
 {
 bool serialize_rise_tex(const std::uint32_t size, const std::vector<float4> &samples, const range_policy policy,
-    std::vector<std::uint8_t> &bytes, rise_export_metrics &metrics, std::string &error)
+    std::vector<std::uint8_t> &bytes, rise_export_metrics &metrics, std::string &error, const std::size_t technique_count)
 {
     bytes.clear();
     metrics = {};
@@ -37,7 +37,7 @@ bool serialize_rise_tex(const std::uint32_t size, const std::vector<float4> &sam
         {
             if (!std::isfinite(value))
             {
-                error = "The GPU result contains NaN or infinity at sample " + std::to_string(index) + ". No TEX was written.";
+                error = non_finite_grading_error(technique_count, index);
                 return false;
             }
             metrics.source_minimum = std::min(metrics.source_minimum, static_cast<double>(value));
@@ -89,10 +89,11 @@ bool serialize_rise_tex(const std::uint32_t size, const std::vector<float4> &sam
 }
 
 bool write_rise_tex_atomic(const std::filesystem::path &destination, const std::uint32_t size,
-    const std::vector<float4> &samples, const range_policy policy, rise_export_metrics &metrics, std::string &error, const bool overwrite)
+    const std::vector<float4> &samples, const range_policy policy, rise_export_metrics &metrics, std::string &error, const bool overwrite,
+    const std::size_t technique_count)
 {
     std::vector<std::uint8_t> bytes;
-    if (!serialize_rise_tex(size, samples, policy, bytes, metrics, error))
+    if (!serialize_rise_tex(size, samples, policy, bytes, metrics, error, technique_count))
         return false;
     return write_file_atomic(destination, overwrite, [&bytes](std::ostream &stream, std::string &) {
         stream.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));

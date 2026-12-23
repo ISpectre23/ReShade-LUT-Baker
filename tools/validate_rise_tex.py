@@ -91,7 +91,11 @@ def main() -> int:
         print(f"Mean absolute RGB error: {metrics.mean_absolute:.12g}")
         print(f"RMS RGB error: {metrics.rms:.12g}")
         print("Metrics cover stored LUT nodes only.")
-        return 0 if metrics.maximum_absolute <= args.tolerance else 1
+        if metrics.maximum_absolute <= args.tolerance:
+            print(f"PASS: maximum error is within tolerance {args.tolerance:g}")
+            return 0
+        print(f"FAIL: maximum error exceeds tolerance {args.tolerance:g}", file=sys.stderr)
+        return 1
     except (RiseTexError, CubeError) as exc:
         print(f"Validation failed: {exc}", file=sys.stderr)
         return 2

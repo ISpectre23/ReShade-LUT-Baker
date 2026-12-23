@@ -45,20 +45,23 @@ std::pair<std::uint32_t, std::uint32_t> choose_lattice_layout(const std::uint32_
         return { 0, 0 };
 
     const std::uint64_t sample_count = static_cast<std::uint64_t>(size) * size * size;
-    std::uint64_t factor = static_cast<std::uint64_t>(std::sqrt(static_cast<long double>(sample_count)));
+    const auto side = static_cast<std::uint32_t>(std::sqrt(static_cast<long double>(sample_count)));
+    auto factor = side;
     while (factor > 1 && sample_count % factor != 0)
         --factor;
 
-    // Exact factors avoid padding samples; start near the square root to keep
-    // the texture as close to square as the sample count permits.
-    const std::uint64_t other = sample_count / factor;
-    if (other > std::numeric_limits<std::uint32_t>::max())
-        return { 0, 0 };
+    // Very wide textures can make linear sampling blend adjacent LUT entries.
+    // Keep exact layouts up to the width of the largest preset.
+    const std::uint64_t width = sample_count / factor;
+    if (width <= 2048)
+        return { static_cast<std::uint32_t>(width), factor };
 
-    return {
-        static_cast<std::uint32_t>(std::max(factor, other)),
-        static_cast<std::uint32_t>(std::min(factor, other))
-    };
+    // Use a power-of-two row near the square root so horizontal texel centers
+    // are exact. Readback skips unused pixels in the last row.
+    std::uint32_t row_width = 1;
+    while (row_width * 2 <= side)
+        row_width *= 2;
+    return { row_width, static_cast<std::uint32_t>((sample_count + row_width - 1) / row_width) };
 }
 
 std::vector<float4> make_identity_lattice(
@@ -228,6 +231,18 @@ float half_to_float(const std::uint16_t value) noexcept
     return result;
 }
 
+std::string non_finite_grading_error(const std::size_t technique_count, const std::optional<std::size_t> index)
+{
+    std::string message = "The grading produced non-finite values (NaN or infinity)";
+    if (index)
+        message += " at sample " + std::to_string(*index);
+    message += ". No LUT was written. ";
+    message += technique_count == 1
+        ? "Review the selected technique's settings on the Home tab."
+        : "Bake one technique at a time to see which ones fail.";
+    return message;
+}
+
 bool write_cube_atomic(
     const std::filesystem::path &destination,
     const std::uint32_t size,
@@ -248,9 +263,7 @@ bool write_cube_atomic(
     {
         if (!std::isfinite(samples[index].r) || !std::isfinite(samples[index].g) || !std::isfinite(samples[index].b))
         {
-            std::ostringstream message;
-            message << "The GPU result contains NaN or infinity at sample " << index << ". No LUT was written.";
-            error = message.str();
+            error = non_finite_grading_error(metadata.techniques.size(), index);
             return false;
         }
     }

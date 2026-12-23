@@ -24,7 +24,8 @@ inline constexpr std::array<std::uint8_t, 56> rise_tex_header {{
 using rise_export_metrics = quantization_metrics;
 
 [[nodiscard]] bool serialize_rise_tex(std::uint32_t size, const std::vector<float4> &samples, range_policy policy,
-    std::vector<std::uint8_t> &bytes, rise_export_metrics &metrics, std::string &error);
+    std::vector<std::uint8_t> &bytes, rise_export_metrics &metrics, std::string &error, std::size_t technique_count = 0);
 [[nodiscard]] bool write_rise_tex_atomic(const std::filesystem::path &destination, std::uint32_t size,
-    const std::vector<float4> &samples, range_policy policy, rise_export_metrics &metrics, std::string &error, bool overwrite = false);
+    const std::vector<float4> &samples, range_policy policy, rise_export_metrics &metrics, std::string &error, bool overwrite = false,
+    std::size_t technique_count = 0);
 }

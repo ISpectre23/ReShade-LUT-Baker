@@ -36,15 +36,19 @@ struct texture_destination
     [[nodiscard]] std::size_t search_index() const;
 };
 
-inline constexpr char texture_path_missing[] =
-    "The texture search path no longer exists. Choose another destination or check ReShade's texture search paths.";
-
 struct texture_lookup
 {
     std::filesystem::path match;
     bool incomplete = false;
 };
 
+struct texture_load_message
+{
+    std::string warning;
+    const char *reload_hint = nullptr;
+};
+
+[[nodiscard]] texture_load_message describe_texture_load(const texture_lookup &lookup);
 [[nodiscard]] texture_lookup find_shadowing_texture(const std::vector<texture_search_path> &paths,
     std::size_t chosen, const std::filesystem::path &filename, std::size_t entry_limit) noexcept;
 }

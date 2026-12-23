@@ -49,8 +49,11 @@ void run_checks(const fs::path &directory)
             require(export_wilds(output, wilds_bake_size, samples, true, false, progress, error) == wilds_export_status::error &&
                 !fs::exists(output), "Neutral cannot hide invalid GPU samples.");
             require(export_wilds(output, wilds_bake_size, samples, false, false, progress, error) == wilds_export_status::error &&
-                error == "The grading produced invalid colors (NaN or infinity). No LUT was written. Check the selected grading techniques and try again." &&
+                error == "The grading produced non-finite values (NaN or infinity). No LUT was written. Bake one technique at a time to see which ones fail." &&
                 !fs::exists(output), "Non-finite grading must be rejected before conversion.");
+            require(export_wilds(output, wilds_bake_size, samples, false, false, progress, error, false, 1) == wilds_export_status::error &&
+                error == "The grading produced non-finite values (NaN or infinity). No LUT was written. Review the selected technique's settings on the Home tab.",
+                "Single-technique advice must not suggest separating a chain.");
             *channel = original;
         }
     }

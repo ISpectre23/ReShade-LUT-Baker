@@ -35,5 +35,5 @@ wilds_export_status export_wilds(const std::filesystem::path &destination, const
     bool overwrite, wilds_export_progress &progress, std::string &error);
 wilds_export_status export_wilds(const std::filesystem::path &destination, std::uint32_t bake_size,
     const std::vector<float4> &samples, bool identity, bool overwrite, wilds_export_progress &progress,
-    std::string &error, bool fp16 = false);
+    std::string &error, bool fp16 = false, std::size_t technique_count = 0);
 }

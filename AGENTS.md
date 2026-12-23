@@ -77,7 +77,7 @@ The maintainer reads every text you write and has corrected the same mistakes ma
 - Lead with the point: what happened, what it means, what to do. Background comes after, if it's needed at all.
 - Use plain words and short sentences, one idea per sentence.
 - Be specific. Name the file, the setting, the label or the number. "Some details are unavailable" or "something went wrong" tells the reader nothing: say what is missing and what it affects.
-- Use the exact label of anything the reader can see or click, such as **Replace file** or **Check settings**, and ReShade's own terms, such as texture search paths, Reload or Performance mode.
+- Use the exact label of anything the reader can see or click, such as **Replace file** or **Check settings**, and ReShade's own terms, such as texture search paths, Reload or Performance Mode.
 - Keep implementation words out of user text: variable names, "payload", "fence", "backup generation", "the reload", "the search". Keep research notes out of it too, such as "profile observed in".
 - One fact, one wording. When two places say the same thing, use the same sentence.
 - Stay neutral about maturity: no "experimental", "untested", "needs validation" or "should work".
@@ -90,12 +90,13 @@ The maintainer reads every text you write and has corrected the same mistakes ma
 - Labels and tooltips are in sentence case. Buttons start with a verb, such as "Select active", "Replace file" or "Open output folder".
 - Every option has a tooltip, set with `ImGui::SetItemTooltip` or `help_marker`. Say what the option does and what it costs.
 - Use the colors in `addon.cpp` for what they mean: `color_success`, `color_warning`, `color_error` and `color_busy`. Secondary text uses the style's disabled text color. Don't add colors or fonts.
+- Text shared by every format doesn't list formats or games. Anything specific to one game goes in that format's own text or its guide.
 - Text that names something in Rise Rehydrated or Wilds Rehydrated uses the mod's exact label, such as LUT Manager, LUT replacement, Replacement LUT, Neutral or Refresh custom LUTs.
 - The current labels, tooltips and documentation were reviewed with the maintainer. Rewording, moving or renaming them is the maintainer's call: propose it in your report instead.
 
 ### Messages in Result and the log
 
-- Follow this order: what happened, whether a file was written, what to do next. For example: "The GPU did not finish the bake in time. No LUT was written. You can export again once Waiting for the GPU clears."
+- Follow this order: what happened, whether a file was written, what to do next. For example: "The GPU did not finish the bake in time. No LUT was written. Try again when the export button returns."
 - Say "No LUT was written" only when an export ran and failed. Leave it out of checks, cancelled dialogs and anything that never started an export.
 - The next step is something the user can do in the panel or in ReShade, named by its label. "Wait and try again" needs a sign that tells them when.
 - When the cause has a precise name, use it: "non-finite values (NaN or infinity)", "Windows error 5". Then give the action.

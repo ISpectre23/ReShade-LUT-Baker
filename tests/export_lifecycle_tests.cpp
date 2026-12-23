@@ -44,6 +44,19 @@ void confirmation_checks()
 
 void configuration_checks()
 {
+    for (const auto format : { output_format::cube, output_format::png, output_format::rise_tex, output_format::wilds_tex })
+    {
+        const bool wilds = format == output_format::wilds_tex;
+        require(std::string(queued_label(format, true)) == (wilds ? "Wilds Neutral export queued" : "Identity bake queued"),
+            "empty selection queue label");
+        require(std::string(exported_label(format, true)) == (wilds ? "Wilds Neutral exported and verified" : "Identity LUT exported and verified"),
+            "empty selection result label");
+        require(std::string(empty_selection_label(format)) == (wilds ? "none (Neutral)" : "none (identity)"),
+            "empty technique count");
+        require(std::string(queued_label(format, false)) == "Bake queued" &&
+            std::string(exported_label(format, false)) == "LUT exported", "grading labels do not depend on format");
+    }
+
     const auto enabled = [](std::string local, std::string global) {
         return performance_mode_enabled([&](bool fallback, std::string &value) {
             value = fallback ? global : local;
@@ -127,10 +140,11 @@ void reset_checks()
     require(notices.take(first).writer_error == "no disk", "missing writer error");
     export_feedback feedback;
     feedback.warning = "previous";
+    feedback.reload_hint = "previous";
     feedback.last_output = "previous.png";
     feedback.quantized_metrics_valid = feedback.identity_metrics_valid = true;
     feedback.reset();
-    require(feedback.warning.empty() && feedback.last_output.empty() && !feedback.quantized_metrics_valid &&
+    require(feedback.warning.empty() && !feedback.reload_hint && feedback.last_output.empty() && !feedback.quantized_metrics_valid &&
         !feedback.identity_metrics_valid, "stale details after rejection");
 }
 

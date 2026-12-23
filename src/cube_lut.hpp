@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -54,6 +55,8 @@ struct cube_metadata
 [[nodiscard]] error_metrics measure_identity_error(const std::vector<float4> &samples, std::uint32_t size);
 [[nodiscard]] std::uint16_t float_to_half(float value) noexcept;
 [[nodiscard]] float half_to_float(std::uint16_t value) noexcept;
+
+[[nodiscard]] std::string non_finite_grading_error(std::size_t technique_count, std::optional<std::size_t> index = std::nullopt);
 
 [[nodiscard]] bool write_cube_atomic(
     const std::filesystem::path &destination,

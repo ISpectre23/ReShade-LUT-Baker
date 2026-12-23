@@ -150,6 +150,17 @@ std::size_t texture_destination::search_index() const
     return searches.size();
 }
 
+texture_load_message describe_texture_load(const texture_lookup &lookup)
+{
+    if (lookup.incomplete)
+        return { "The LUT was saved. The baker couldn't check all earlier texture search paths. Look for a file with the same name in those folders before reloading effects.", nullptr };
+    if (!lookup.match.empty())
+        return { "The LUT was saved, but ReShade will load " + lookup.match.u8string() +
+            " instead, because that folder comes first in the texture search paths. "
+            "Export under a different name, set that name in your shader and select Reload on the Home tab.", nullptr };
+    return { {}, "Set your shader to use this file name, then select Reload on ReShade's Home tab." };
+}
+
 texture_lookup find_shadowing_texture(const std::vector<texture_search_path> &paths, const std::size_t chosen,
     const fs::path &filename, std::size_t entry_limit) noexcept
 {

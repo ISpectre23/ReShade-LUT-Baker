@@ -14,7 +14,7 @@ ReShade LUT Baker is a ReShade add-on that bakes the color grading of the techni
 
 It exports standard CUBE and PNG files, plus native LUTs for supported games.
 
-The bake runs the techniques on a neutral color grid in floating point, in ReShade's real execution order. It replaces the usual manual workflow (neutral LUT, screenshot, external converter) and its 8-bit limit with a direct floating-point export. Your preset is never saved or changed.
+The bake runs the techniques on a neutral color grid in floating point, in ReShade's real execution order. It replaces the usual manual workflow (neutral LUT, screenshot, external converter) and its 8-bit limit with a direct floating-point bake. Your preset is never saved or changed.
 
 ## Features
 
@@ -46,7 +46,7 @@ The baker does not check this for you. Compare the exported LUT against the orig
 
 - Windows x64
 - ReShade 6.8.0 or newer, with full add-on support
-- ReShade's Performance mode turned off when baking techniques
+- ReShade's Performance Mode turned off when baking techniques
 
 The add-on is built against ReShade 6.8.0 (add-on API 20). Newer versions should work while they stay API-compatible. Older versions are not supported.
 
@@ -57,7 +57,7 @@ The add-on is built against ReShade 6.8.0 (add-on API 20). Newer versions should
 3. Start the game and open ReShade's **Add-ons** tab.
 4. Check that **ReShade LUT Baker** is listed.
 
-If it is missing, check `ReShade.log` and make sure your ReShade build supports add-ons.
+If it is missing, make sure you installed ReShade with full add-on support. The file must be in the folder set in **Add-on search path**, on the same tab (`.\` is ReShade's base folder). `ReShade.log` shows loading errors.
 
 ## Usage
 
@@ -74,15 +74,17 @@ While a bake runs, the settings are locked and a progress bar shows the current 
 
 With nothing selected, the button exports an identity LUT (no color change) and reports how accurately the GPU reproduced it. For Wilds it becomes **Export Wilds Neutral** and writes the game's Neutral LUT instead.
 
-If you cancel a bake or it times out while ReShade is still loading effects, exports stay locked until your settings are confirmed. Once effects finish loading, select **Check settings**: exports unlock if the preset, shader parameters, technique states and order match the backup. If the check fails, use **Reload** on ReShade's **Home** tab. Reloading can discard unsaved changes.
+If you cancel a bake or it times out while ReShade is still loading effects, exports stay locked until your settings are confirmed. Once effects finish loading, select **Check settings**: exports unlock if the preset, shader parameters, technique states and order match the backup. If the check fails, note any unsaved changes before using **Reload** on ReShade's **Home** tab. Reload can discard them.
 
 ## Output formats
 
 Files are written to `LUT_Bakes` inside ReShade's base folder by default. If a file with the same name already exists, the baker asks first: **Keep both** adds a suffix such as `_001` and **Replace file** overwrites the old file.
 
-For CUBE and PNG, turn on **Save to texture search path** under **Destination** to save straight to a folder in ReShade's texture search paths. If there are several, choose one under **Search path**. Without this option, copy the file from `LUT_Bakes` to one of those folders, or add `LUT_Bakes` to the texture search paths.
+For CUBE and PNG, **Save to texture search path** appears under **Destination** when the baker finds an available folder in ReShade's **Texture search paths**. Turn it on to save there. If several folders are available, choose one under **Search path**. You can also copy the file from `LUT_Bakes` to a texture folder or add `LUT_Bakes` to **Texture search paths** in **Settings**.
 
-ReShade loads a new or replaced file only after you reload effects. If two search paths hold a file with the same name, it loads the one in the earlier path.
+Set the file name in your shader and select **Reload** on ReShade's **Home** tab after adding or replacing a file. If two search paths contain a file with the same name, ReShade loads the one in the earlier path.
+
+To compare the results, place the LUT shader where the grading ran. Turn off the original grading techniques when you enable the LUT shader.
 
 | Format | LUT size | Precision | Values outside 0-1 |
 | --- | --- | --- | --- |
@@ -95,14 +97,12 @@ The size is the number of points per color axis. 64³ is a good default; 128³ h
 
 Each file also records the baked technique order, version and buffer information as comments. Choose CUBE when you need float precision or values outside 0-1.
 
-To load a CUBE file in ReShade, use a shader that reads the format, such as `CubeLUT3D.fx` from [BX-Shade](https://github.com/liuxd17thu/BX-Shade), which the ReShade installer can install. Set the file name and size in the shader.
+To load a CUBE file in ReShade, use a shader that reads the format, such as `CubeLUT3D.fx` from [BX-Shade](https://github.com/liuxd17thu/BX-Shade), which the ReShade installer can install. In the shader's preprocessor definitions, set `SOURCE_CUBELUT3D_FILE` to the file name in quotes and `CUBE_3D_SIZE` to the size of the exported LUT. In the shader's source, the same values look like this:
 
 ```hlsl
 #define SOURCE_CUBELUT3D_FILE "MyGrade.cube"
 #define CUBE_3D_SIZE 64
 ```
-
-`CUBE_3D_SIZE` must match the size of the exported LUT.
 
 ### PNG
 
@@ -117,15 +117,13 @@ PNG stores the LUT as an image, in one of two layouts:
 
 The shader or application that reads the file must support the same layout and size. Square tiles is not the Hald layout.
 
-To load a Horizontal strip with the standard `LUT.fx`, set the file name and tile dimensions in the shader.
+A Horizontal strip loads with the standard `LUT.fx`. In the shader's preprocessor definitions, set `fLUT_TextureName` to the file name in quotes, and both `fLUT_TileSizeXY` and `fLUT_TileAmount` to the size of the exported LUT. In the shader's source, the same values look like this:
 
 ```hlsl
 #define fLUT_TextureName "MyGrade.png"
 #define fLUT_TileSizeXY 64
 #define fLUT_TileAmount 64
 ```
-
-`fLUT_TileSizeXY` and `fLUT_TileAmount` must both match the size of the exported LUT.
 
 ReShade 6.8.0 loads PNG files as 8-bit, so a 16-bit export only adds precision in applications that read 16-bit PNG.
 
@@ -138,7 +136,7 @@ Besides CUBE and PNG, the add-on writes the native LUT format of these games. Ea
 | Monster Hunter Rise | `.tex.28` | Supported | [MONSTER_HUNTER_RISE.md](docs/MONSTER_HUNTER_RISE.md) |
 | Monster Hunter Wilds | `.tex.241106027` | Supported | [MONSTER_HUNTER_WILDS.md](docs/MONSTER_HUNTER_WILDS.md) |
 
-The add-on never modifies the game. Each game needs its own grading setup, so read its guide before baking for it.
+The add-on only writes the file. A LUT manager or mod loader applies it in the game. Each game needs its own grading setup, so read its guide before baking for it.
 
 ## Limitations
 

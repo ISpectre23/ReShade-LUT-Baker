@@ -177,8 +177,12 @@ def compare_cube(tex: WildsTex, cube_path: pathlib.Path) -> Metrics:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for command in ("inspect", "identity", "compare-cube"):
-        sub = commands.add_parser(command)
+    for command, help_text in (
+        ("inspect", "Validate the file and show its format."),
+        ("identity", "Check a numerical identity grid. For Wilds Neutral, use check_payload.py empty."),
+        ("compare-cube", "Compare with a 33³ CUBE already converted to native Wilds values."),
+    ):
+        sub = commands.add_parser(command, help=help_text)
         sub.add_argument("tex", type=pathlib.Path)
         backend = sub.add_mutually_exclusive_group()
         backend.add_argument("--decoder", type=pathlib.Path, help="path to the built wilds_tex_validate.exe")

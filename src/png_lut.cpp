@@ -97,7 +97,7 @@ const char *png_layout_name(const png_layout layout) noexcept
 
 bool prepare_png_lut(const std::uint32_t size, const std::vector<float4> &samples, const png_layout layout,
     const range_policy policy, png_rgb_image &image, quantization_metrics &metrics, std::string &error,
-    const png_bit_depth depth)
+    const png_bit_depth depth, const std::size_t technique_count)
 {
     image = {};
     metrics = {};
@@ -129,7 +129,7 @@ bool prepare_png_lut(const std::uint32_t size, const std::vector<float4> &sample
         {
             if (!std::isfinite(value))
             {
-                error = "The GPU result contains NaN or infinity at sample " + std::to_string(index) + ". No PNG was written. Check the selected effects.";
+                error = non_finite_grading_error(technique_count, index);
                 return false;
             }
             metrics.source_minimum = std::min(metrics.source_minimum, static_cast<double>(value));
@@ -308,7 +308,7 @@ bool write_png_lut_atomic(const std::filesystem::path &destination, const std::u
 {
     png_rgb_image image;
     std::vector<std::uint8_t> bytes;
-    if (!prepare_png_lut(size, samples, layout, policy, image, metrics, error, depth) ||
+    if (!prepare_png_lut(size, samples, layout, policy, image, metrics, error, depth, metadata.techniques.size()) ||
         !encode_png(image, "ReShade LUT Baker " + metadata.exporter_version, bytes, error))
         return false;
     return write_file_atomic(destination, overwrite, [&bytes](std::ostream &output, std::string &) {

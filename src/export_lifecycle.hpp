@@ -41,6 +41,25 @@ struct export_confirmation
     }
 };
 
+[[nodiscard]] inline const char *queued_label(const output_format format, const bool identity) noexcept
+{
+    if (!identity)
+        return "Bake queued";
+    return format == output_format::wilds_tex ? "Wilds Neutral export queued" : "Identity bake queued";
+}
+
+[[nodiscard]] inline const char *exported_label(const output_format format, const bool identity) noexcept
+{
+    if (!identity)
+        return "LUT exported";
+    return format == output_format::wilds_tex ? "Wilds Neutral exported and verified" : "Identity LUT exported and verified";
+}
+
+[[nodiscard]] inline const char *empty_selection_label(const output_format format) noexcept
+{
+    return format == output_format::wilds_tex ? "none (Neutral)" : "none (identity)";
+}
+
 struct export_result
 {
     bool success = false;
@@ -57,6 +76,7 @@ struct export_result
     std::vector<std::string> verified_techniques;
     std::string error;
     std::string warning;
+    const char *reload_hint = nullptr;
 };
 
 // A diagnostic can fail after the atomic rename. Publication is final.
@@ -87,6 +107,7 @@ template <typename ReadValue>
 struct export_feedback
 {
     std::string warning;
+    const char *reload_hint = nullptr;
     std::filesystem::path last_output;
     output_format last_format = output_format::cube;
     std::uint32_t last_lattice_size = 0;

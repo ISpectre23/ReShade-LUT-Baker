@@ -17,7 +17,7 @@ struct png_rgb_image
 [[nodiscard]] const char *png_layout_name(png_layout layout) noexcept;
 [[nodiscard]] bool prepare_png_lut(std::uint32_t size, const std::vector<float4> &samples, png_layout layout,
     range_policy policy, png_rgb_image &image, quantization_metrics &metrics, std::string &error,
-    png_bit_depth depth = png_bit_depth::eight);
+    png_bit_depth depth = png_bit_depth::eight, std::size_t technique_count = 0);
 [[nodiscard]] bool encode_png(const png_rgb_image &image, const std::string &software,
     std::vector<std::uint8_t> &bytes, std::string &error);
 [[nodiscard]] bool write_png_lut_atomic(const std::filesystem::path &destination, std::uint32_t size,

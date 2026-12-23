@@ -55,7 +55,8 @@ bool validate_runtime_settings(const runtime_settings &settings, std::string &er
         total += count;
         if (!uniforms.emplace(identity(uniform.effect, uniform.name), uniforms.size()).second)
         {
-            error = "A shader parameter has an ambiguous duplicate identity: " + label(uniform.effect, uniform.name) + ". Remove duplicate effect files/search paths before baking.";
+            error = "More than one shader parameter matches " + label(uniform.effect, uniform.name) +
+                ". Check for duplicate effect files or repeated folders in Settings > Effect search paths.";
             return false;
         }
     }
@@ -66,7 +67,8 @@ bool validate_runtime_settings(const runtime_settings &settings, std::string &er
         if (key.effect.empty() || key.name.empty() || key.occurrence != 0 || key.occurrence_count != 1 ||
             !techniques.emplace(identity(key.effect, key.name), techniques.size()).second)
         {
-            error = "A technique has an invalid or ambiguous duplicate identity: " + label(key.effect, key.name) + ". Remove duplicate effect files/search paths before baking.";
+            error = "The baker can't uniquely identify " + label(key.effect, key.name) +
+                ". Check the effect and technique names and look for duplicate folders in Settings > Effect search paths.";
             return false;
         }
     }
@@ -132,13 +134,15 @@ std::string describe_unrestored_setting(const runtime_settings &saved,
     if (!remaining.uniforms.empty())
     {
         const auto &uniform = saved.uniforms[remaining.uniforms.front().first];
-        return "ReShade did not restore shader parameter " + label(uniform.effect, uniform.name) + ". Another add-on may have blocked the change.";
+        return "ReShade did not restore shader parameter " + label(uniform.effect, uniform.name) +
+            ". Review its value on the Home tab.";
     }
     if (!remaining.techniques.empty())
     {
         const auto &key = current.techniques[remaining.techniques.front().first].key;
-        return "ReShade did not restore the enabled state of " + label(key.effect, key.name) + ". A shader may have failed to compile, or another add-on may have blocked the change.";
+        return "ReShade did not restore the enabled state of " + label(key.effect, key.name) +
+            ". On the Home tab, turn the technique back on or off as needed.";
     }
-    return "ReShade did not restore the technique order. Another add-on may have blocked the change.";
+    return "ReShade did not restore the technique order. Review the order on the Home tab.";
 }
 }

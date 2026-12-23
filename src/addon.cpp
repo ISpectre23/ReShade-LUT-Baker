@@ -341,9 +341,6 @@ bool verify_texture_destination(runtime_state &state, lut_baker::export_request 
     return true;
 }
 
-constexpr char texture_destination_changed[] =
-    "The selected folder is no longer in ReShade's texture search paths. No LUT was written. Choose another search path and export again.";
-
 bool refresh_catalog(runtime_state &state)
 {
     std::vector<technique_entry> refreshed;
@@ -609,6 +606,18 @@ bool release_gpu_resources(gpu_resources &gpu, const bool teardown_after_runtime
     return true;
 }
 
+constexpr char gpu_sync_failure[] = "The baker couldn't safely finish the GPU operation. No LUT was written. Restart the game before baking again.";
+constexpr char graphics_failure[] = "The baker can't use this graphics configuration. No LUT was written. Check the Log tab for the graphics error.";
+constexpr char gpu_timeout[] = "The GPU did not finish the bake in time. No LUT was written. Try again when the export button returns.";
+constexpr char incomplete_report[] = "The baker couldn't report how this export ended. If the file is in the output folder, it's complete.";
+
+// Keep the renderer's diagnostic in the log even when several errors share one panel message.
+struct gpu_error
+{
+    const char *diagnostic = nullptr;
+    const char *panel = nullptr;
+};
+
 bool create_resources_for_format(
     runtime_state &state,
     const std::uint32_t size,
@@ -616,7 +625,7 @@ bool create_resources_for_format(
     const std::uint32_t height,
     const format pixel_format,
     const bool fp16_fallback,
-    std::string &error)
+    gpu_error &error)
 {
     device *const device = state.runtime->get_device();
     const resource_usage target_usage = resource_usage::render_target | resource_usage::copy_source | resource_usage::copy_dest;
@@ -634,7 +643,7 @@ bool create_resources_for_format(
     const std::vector<lut_baker::float4> identity = lut_baker::make_identity_lattice(size, width, height);
     if (identity.empty())
     {
-        error = "Unable to generate the identity lattice.";
+        error = { "Unable to generate the identity lattice." };
         return false;
     }
 
@@ -675,7 +684,7 @@ bool create_resources_for_format(
 
     if (!device->create_fence(0, fence_flags::none, &candidate.completion_fence))
     {
-        error = "The renderer cannot create the GPU completion fence required for safe asynchronous readback.";
+        error = { "The renderer cannot create the GPU completion fence required for safe asynchronous readback.", graphics_failure };
         (void)release_gpu_resources(candidate);
         return false;
     }
@@ -694,7 +703,7 @@ bool submit_gpu_work(
     command_queue *queue,
     const bool has_result,
     std::vector<technique_key> techniques,
-    std::string &error)
+    gpu_error &error)
 {
     queue->flush_immediate_command_list();
     ++state.gpu.fence_value;
@@ -702,7 +711,7 @@ bool submit_gpu_work(
     {
         state.gpu.work_in_flight = true;
         state.gpu.synchronization_failed = true;
-        error = "The GPU completion fence could not be signaled. The bake target will not be reused; reset the device or restart the game before trying again.";
+        error = { "The GPU completion fence could not be signaled. The bake target will not be reused; reset the device or restart the game before trying again.", gpu_sync_failure };
         return false;
     }
 
@@ -715,20 +724,21 @@ bool submit_gpu_work(
     return true;
 }
 
-bool ensure_gpu_resources(runtime_state &state, std::string &error)
+bool ensure_gpu_resources(runtime_state &state, gpu_error &error)
 {
     if (state.gpu.work_in_flight)
     {
-        error = state.gpu.synchronization_failed
-            ? "The previous bake could not be synchronized with the GPU. Restart the game (or reset the graphics device) before baking again."
-            : "Previous GPU work is still pending.";
+        if (state.gpu.synchronization_failed)
+            error = { "The previous bake could not be synchronized with the GPU. Restart the game (or reset the graphics device) before baking again.", gpu_sync_failure };
+        else
+            error = { "Previous GPU work is still pending." };
         return false;
     }
 
     const auto layout = lut_baker::choose_lattice_layout(state.request.lattice_size);
     if (layout.first == 0 || layout.second == 0)
     {
-        error = "The selected LUT size cannot be represented as a 2D lattice texture.";
+        error = { "The selected LUT size cannot be represented as a 2D lattice texture." };
         return false;
     }
 
@@ -740,7 +750,7 @@ bool ensure_gpu_resources(runtime_state &state, std::string &error)
 
     if (!release_gpu_resources(state.gpu))
     {
-        error = "Previous GPU resources could not be released safely; reset the graphics device or restart the game.";
+        error = { "Previous GPU resources could not be released safely; reset the graphics device or restart the game.", gpu_sync_failure };
         return false;
     }
     if (create_resources_for_format(state, state.request.lattice_size, layout.first, layout.second, format::r32g32b32a32_float, false, error))
@@ -753,8 +763,8 @@ bool ensure_gpu_resources(runtime_state &state, std::string &error)
         return true;
     }
 
-    if (error.empty())
-        error = "The renderer cannot allocate an RGBA32F or RGBA16F render target with copy support.";
+    if (!error.diagnostic)
+        error = { "The renderer cannot allocate an RGBA32F or RGBA16F render target with copy support." };
     return false;
 }
 
@@ -762,7 +772,7 @@ bool ensure_gpu_resources(runtime_state &state, std::string &error)
 // Bake failure, cancellation and settings recovery
 // -----------------------------------------------------------------------------
 
-void set_failure(runtime_state &state, const std::string &message)
+void set_failure(runtime_state &state, const std::string &message, const std::string &diagnostic = {})
 {
     if (!state.settings_backup.pending())
         state.settings_backup.clear();
@@ -773,7 +783,22 @@ void set_failure(runtime_state &state, const std::string &message)
     state.status = "Export failed";
     state.detail = message;
     state.feedback.last_duration_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - state.request_started).count();
-    log_message(reshade::log::level::error, message);
+    log_message(reshade::log::level::error, diagnostic.empty() ? message : diagnostic);
+}
+
+void set_failure(runtime_state &state, const gpu_error &error)
+{
+    set_failure(state, error.panel ? error.panel : error.diagnostic, error.diagnostic);
+}
+
+void report_preparation_failure(runtime_state &state, const technique_key &key, const lut_baker::technique_preparation preparation)
+{
+    const std::string name = technique_label(key);
+    const auto diagnostic = preparation == lut_baker::technique_preparation::rejected
+        ? "ReShade could not prepare the resources of " + name + "."
+        : "The resources of " + name + " are still unavailable after initialization.";
+    set_failure(state, "ReShade couldn't prepare " + name +
+        " for the bake. No LUT was written. Check the Log tab for errors involving this technique.", diagnostic);
 }
 
 bool capture_settings_candidate(runtime_state &state)
@@ -787,7 +812,7 @@ bool capture_settings_candidate(runtime_state &state)
     if (result == lut_baker::settings_result::waiting)
     {
         state.phase = operation_phase::compiling;
-        state.status = "Waiting for live shader settings";
+        state.status = "Waiting for ReShade to load effects";
         return false;
     }
     if (result == lut_baker::settings_result::ready && settings.preset != state.request_preset)
@@ -834,7 +859,7 @@ void verify_pending_settings(runtime_state &state)
     }
     else if (state.settings_backup.pending())
     {
-        state.detail = "The settings do not match the backup yet. If ReShade is still loading effects, wait and check again.";
+        state.detail = "The baker couldn't verify your settings. When effects finish loading, select Check settings again.";
         log_message(reshade::log::level::warning, state.detail + (error.empty() ? "" : " " + error));
     }
 }
@@ -863,8 +888,7 @@ void restore_settings_when_ready(runtime_state &state)
     state.catalog_dirty = true;
     if (result == lut_baker::settings_result::error)
     {
-        fail_recovery(state, "Live settings recovery failed. No LUT was written. " + error +
-            " Check ReShade.log and reload any failed shader before retrying; failed effects are not forced to run.");
+        fail_recovery(state, "The baker couldn't restore your settings. No LUT was written. " + error);
         return;
     }
     state.settings_backup.clear();
@@ -881,7 +905,7 @@ void check_bake_timeout(runtime_state &state)
         state.bake_control.timed_out(std::chrono::steady_clock::now()))
     {
         std::string message = state.submission_pending
-            ? "The GPU did not finish the bake in time. No LUT was written. You can export again once Waiting for the GPU clears."
+            ? gpu_timeout
             : "The bake timed out. No LUT was written. Check ReShade's Log tab for shader or resource errors.";
         if (state.bake_control.waiting())
             message += " Waiting technique: " + technique_label(state.bake_control.waiting_key()) + '.';
@@ -900,9 +924,9 @@ void abort_export(runtime_state &state)
     state.capture_execution_events = false;
     state.phase = operation_phase::cancelled;
     state.status = "Export cancelled";
-    state.detail = "No LUT was written. Shader compilation already queued in ReShade cannot be interrupted and may finish in the background.";
+    state.detail = "No LUT was written. ReShade may finish compiling shaders in the background.";
     if (state.submission_pending)
-        state.detail += " Submitted GPU work will drain through its fence before another export is allowed.";
+        state.detail += " You can start another export when the export button returns.";
     if (state.settings_backup.pending())
         state.detail += " Your settings backup is kept until ReShade finishes loading effects.";
     else
@@ -949,7 +973,7 @@ bool resolve_requested_techniques(
 // Completed GPU readback and CPU file export
 // -----------------------------------------------------------------------------
 
-bool readback_samples(runtime_state &state, std::vector<lut_baker::float4> &samples, std::string &error)
+bool readback_samples(runtime_state &state, std::vector<lut_baker::float4> &samples, const char *&error)
 {
     device *const device = state.gpu.owner;
     const std::size_t sample_count = static_cast<std::size_t>(state.request.lattice_size) * state.request.lattice_size * state.request.lattice_size;
@@ -1041,13 +1065,11 @@ export_result execute_export_job(export_job job) noexcept
     try
     {
         std::string error;
-        if (!lut_baker::check_export_space(job.request, error))
+        if (!lut_baker::check_export_space(job.request, error, lut_baker::space_check::before_write))
         {
             result.error = error;
             return result;
         }
-        if (job.request.format != lut_baker::output_format::cube)
-            result.verified_techniques = std::move(job.metadata.techniques);
         // Use the directory and name saved when the export was queued.
         // This worker checks file names and writes samples without runtime calls.
         result.output = job.request.overwrite
@@ -1055,7 +1077,7 @@ export_result execute_export_job(export_job job) noexcept
             : lut_baker::make_unique_output_path(job.request.directory, job.request.filename, job.request.format);
         if (result.output.empty())
         {
-            result.error = "Unable to choose a non-existing output filename.";
+            result.error = "The baker couldn't find an available file name. No LUT was written. Enter a different file name and try again.";
             return result;
         }
         const auto directory_policy = job.request.textures ? lut_baker::directory_policy::require_existing :
@@ -1069,7 +1091,7 @@ export_result execute_export_job(export_job job) noexcept
             break;
         case lut_baker::output_format::rise_tex:
             written = lut_baker::write_rise_tex_atomic(result.output, job.request.lattice_size, job.samples, job.request.range,
-                result.quantized_metrics, error, job.request.overwrite);
+                result.quantized_metrics, error, job.request.overwrite, job.technique_count);
             break;
         case lut_baker::output_format::png:
             written = lut_baker::write_png_lut_atomic(result.output, job.request.lattice_size, job.samples,
@@ -1079,7 +1101,7 @@ export_result execute_export_job(export_job job) noexcept
         case lut_baker::output_format::wilds_tex:
         {
             const auto outcome = lut_baker::export_wilds(result.output, job.request.lattice_size, job.samples,
-                job.identity, job.request.overwrite, *job.wilds_progress, error, job.fp16);
+                job.identity, job.request.overwrite, *job.wilds_progress, error, job.fp16, job.technique_count);
             if (outcome == lut_baker::wilds_export_status::cancelled)
             {
                 result.cancelled = true;
@@ -1094,15 +1116,18 @@ export_result execute_export_job(export_job job) noexcept
             result.error = std::string(lut_baker::output_format_name(job.request.format)) + " export failed: " + error;
             return result;
         }
+        if (job.request.format != lut_baker::output_format::cube)
+            result.verified_techniques = std::move(job.metadata.techniques);
         lut_baker::finish_publication(result, [&] {
             if (job.request.format != lut_baker::output_format::cube && result.quantized_metrics.clipped_components != 0)
             {
                 if (!result.warning.empty())
                     result.warning += " ";
                 std::ostringstream clipping;
-                clipping << std::setprecision(9) << "Clamp to 0-1 clipped " << result.quantized_metrics.clipped_components
-                         << " RGB value(s) in " << result.quantized_metrics.clipped_samples << " sample(s). Original range: ["
-                         << result.quantized_metrics.source_minimum << ", " << result.quantized_metrics.source_maximum << "].";
+                clipping << std::setprecision(9) << "Clamp to 0-1 applied. Original range: ["
+                         << result.quantized_metrics.source_minimum << ", " << result.quantized_metrics.source_maximum
+                         << "]. Clipped channel values: " << result.quantized_metrics.clipped_components
+                         << ". Affected samples: " << result.quantized_metrics.clipped_samples << ".";
                 result.warning += clipping.str();
             }
             if (job.request.textures)
@@ -1110,18 +1135,13 @@ export_result execute_export_job(export_job job) noexcept
                 const auto &textures = *job.request.textures;
                 const auto shadow = lut_baker::find_shadowing_texture(textures.searches, textures.search_index(),
                     result.output.filename(), 4096);
-                if (shadow.incomplete)
+                const auto message = lut_baker::describe_texture_load(shadow);
+                result.reload_hint = message.reload_hint;
+                if (!message.warning.empty())
                 {
                     if (!result.warning.empty())
                         result.warning += "\n";
-                    result.warning += "The LUT was saved, but the priority check could not finish. Check earlier texture search paths for a file with the same name.";
-                }
-                else if (!shadow.match.empty())
-                {
-                    if (!result.warning.empty())
-                        result.warning += "\n";
-                    result.warning += "ReShade will load " + shadow.match.u8string() +
-                        " instead. A file with the same name comes first in the texture search paths.";
+                    result.warning += message.warning;
                 }
             }
             if (job.request.save_to_rehydrated && job.request.overwrite &&
@@ -1149,10 +1169,10 @@ export_result execute_export_job(export_job job) noexcept
 void start_export_writer(runtime_state &state, const std::vector<technique_key> &ordered)
 {
     std::vector<lut_baker::float4> samples;
-    std::string error;
+    const char *error = nullptr;
     if (!readback_samples(state, samples, error))
     {
-        set_failure(state, error);
+        set_failure(state, "The baker couldn't read all the colors from the GPU. No LUT was written. Check the Log tab for the graphics error.", error);
         return;
     }
 
@@ -1220,8 +1240,8 @@ void start_export_writer(runtime_state &state, const std::vector<technique_key> 
         // handles or mutable UI state after being launched.
         state.phase = operation_phase::writing;
         state.status = std::string("Writing ") + lut_baker::output_format_name(state.request.format) + " file";
-        state.detail = state.wilds_progress ? "The baked colors are being converted for Wilds." :
-            "The GPU result is valid. The file is being written in the background.";
+        state.detail = state.wilds_progress ? "Keep the game open until the export finishes." :
+            "The baker is checking the colors and preparing the file.";
         std::lock_guard<std::mutex> states_lock(s_states_mutex);
         if (!s_accepting_writers)
             return;
@@ -1273,12 +1293,13 @@ bool poll_export_writer(runtime_state &state)
     state.export_pending = false;
     state.phase = operation_phase::success;
     state.recovery_warning.clear();
-    state.status = result.identity ? "Identity LUT exported and verified" : "LUT exported";
+    state.status = lut_baker::exported_label(result.format, result.identity);
     state.feedback.last_output = std::move(result.output);
     state.feedback.last_format = result.format;
     state.feedback.last_lattice_size = result.lattice_size;
     state.feedback.last_technique_count = result.technique_count;
     state.feedback.warning = std::move(result.warning);
+    state.feedback.reload_hint = result.reload_hint;
     if (result.warning_incomplete)
         state.feedback.warning += "\nThe LUT was saved. Some checks after saving could not run, so warnings for this export may be missing.";
     state.feedback.quantized_metrics_valid = result.format == lut_baker::output_format::png || result.format == lut_baker::output_format::rise_tex;
@@ -1325,8 +1346,8 @@ void set_compile_progress(runtime_state &state)
     if (state.bake_control.initializing())
     {
         state.status = "Preparing shader resources";
-        state.detail = "ReShade is initializing the shader's resources before the floating-point bake. Its original disabled state has already been restored. Technique: " +
-            technique_label(state.bake_control.waiting_key());
+        state.detail = "ReShade is preparing " + technique_label(state.bake_control.waiting_key()) +
+            " for the bake. The technique is still disabled in ReShade.";
         return;
     }
     std::ostringstream status;
@@ -1335,6 +1356,20 @@ void set_compile_progress(runtime_state &state)
     state.detail = "ReShade is compiling the offscreen version of the selected shaders. Nothing is written until every selected technique runs in the expected order.";
     if (state.bake_control.waiting())
         state.detail += " Technique: " + technique_label(state.bake_control.waiting_key());
+}
+
+void report_interrupted_bake(runtime_state &state)
+{
+    std::lock_guard<std::recursive_mutex> lock(state.mutex);
+    state.capture_execution_events = false;
+    if (state.writer_pending || state.phase == operation_phase::success)
+    {
+        log_message(reshade::log::level::warning, incomplete_report);
+        return;
+    }
+    set_failure(state, state.gpu.synchronization_failed
+        ? "GPU commands were interrupted. No LUT was written. Restart the game before baking again."
+        : "The bake was interrupted. No LUT was written. Try again, and restart the game if it keeps failing.");
 }
 
 void process_bake(runtime_state &state, command_queue *present_queue, const bool allow_submission)
@@ -1374,7 +1409,7 @@ try
         if (fence == lut_baker::fence_state::pending)
         {
             if (state.export_pending && std::chrono::steady_clock::now() - state.submission_started > gpu_submission_timeout)
-                set_failure(state, "Timed out while polling submitted GPU work. No LUT was written; resources will remain retained until the fence completes or the device is reset.");
+                set_failure(state, gpu_timeout);
             else if (state.export_pending)
             {
                 state.phase = operation_phase::waiting_gpu;
@@ -1429,7 +1464,7 @@ try
     command_queue *const queue = state.runtime->get_command_queue();
     if (queue == nullptr || queue != present_queue)
     {
-        set_failure(state, "The effect runtime graphics queue does not match the presentation queue. This renderer configuration is not supported safely.");
+        set_failure(state, graphics_failure, "The effect runtime graphics queue does not match the presentation queue. This renderer configuration is not supported safely.");
         return;
     }
 
@@ -1438,7 +1473,7 @@ try
     if (!refresh_catalog(state))
     {
         state.phase = operation_phase::compiling;
-        state.status = "Waiting for ReShade effect reload";
+        state.status = "Waiting for ReShade to load effects";
         return;
     }
 
@@ -1446,7 +1481,8 @@ try
     std::string missing;
     if (!resolve_requested_techniques(state, ordered, missing))
     {
-        set_failure(state, "A selected technique disappeared during the bake: " + missing);
+        set_failure(state, "The baker could no longer find " + missing +
+            ". No LUT was written. Select Refresh and review the checked techniques before baking again.");
         return;
     }
 
@@ -1473,22 +1509,20 @@ try
             state.settings_backup.disarm();
         if (preparation == lut_baker::technique_preparation::restore_failed)
         {
-            fail_recovery(state, "ReShade did not restore the disabled state of " + technique_label(entry.key) +
-                ". No LUT was written. Another add-on may have blocked the change; disable this technique in ReShade and check the other add-ons before retrying.");
+            fail_recovery(state, "ReShade couldn't turn " + technique_label(entry.key) +
+                " back off. No LUT was written. Turn it off on the Home tab before baking again.");
             return;
         }
         if (preparation == lut_baker::technique_preparation::rejected)
         {
-            set_failure(state, "ReShade could not prepare the resources of " + technique_label(entry.key) +
-                ". No LUT was written. Check ReShade.log for a shader/resource error or another add-on blocking initialization, then reload the effect before retrying.");
+            report_preparation_failure(state, entry.key, preparation);
             return;
         }
         if (preparation == lut_baker::technique_preparation::waiting)
         {
             if (!state.bake_control.wait_for_initialization(entry.key, preparation_generation))
             {
-                set_failure(state, "The resources of " + technique_label(entry.key) +
-                    " are still unavailable after initialization. No LUT was written and no further retry will be made. Check ReShade.log and reload the effect before retrying.");
+                report_preparation_failure(state, entry.key, preparation);
                 return;
             }
             log_message(reshade::log::level::info, "Waiting for default resource initialization of " + technique_label(entry.key) +
@@ -1499,7 +1533,7 @@ try
         }
     }
 
-    std::string error;
+    gpu_error error;
     if (!ensure_gpu_resources(state, error))
     {
         set_failure(state, error);
@@ -1509,7 +1543,7 @@ try
     command_list *const command_list = queue->get_immediate_command_list();
     if (command_list == nullptr)
     {
-        set_failure(state, "The runtime graphics queue has no immediate graphics command list.");
+        set_failure(state, graphics_failure, "The runtime graphics queue has no immediate graphics command list.");
         return;
     }
 
@@ -1574,14 +1608,13 @@ try
         }
         if (state.execution_mismatch || not_rendered == nullptr)
         {
-            set_failure(state, "The techniques did not execute in ReShade's order. No LUT was written. Another add-on may be interfering.");
+            set_failure(state, "The baker couldn't confirm that the techniques ran in ReShade's order. No LUT was written. If you use other add-ons, disable them and bake again.");
             return;
         }
         if (!state.bake_control.wait_for_compilation(not_rendered->key, attempt_reload_generation))
         {
-            set_failure(state, "A selected technique did not execute after ReShade compiled its offscreen version: " +
-                technique_label(not_rendered->key) + ". The shader may fail to compile or disable itself for the floating-point target. "
-                "No LUT was written and no retry will be made. Check ReShade.log; your preset was not changed.");
+            set_failure(state, technique_label(not_rendered->key) +
+                " did not run in the bake. No LUT was written. Check the Log tab for errors in this shader.");
             return;
         }
         log_message(reshade::log::level::info, "Waiting for offscreen compilation of " + technique_label(not_rendered->key) +
@@ -1602,20 +1635,16 @@ try
     }
     state.phase = operation_phase::waiting_gpu;
     state.status = "Waiting for GPU readback";
-    state.detail = "GPU work was submitted asynchronously; the LUT will be written after its completion fence is observed.";
+    state.detail = "The GPU is processing the LUT. The baker will check the result before saving it.";
+}
+catch (const std::exception &error)
+{
+    reshade::log::message(reshade::log::level::error, error.what());
+    report_interrupted_bake(state);
 }
 catch (...)
 {
-    std::lock_guard<std::recursive_mutex> lock(state.mutex);
-    state.capture_execution_events = false;
-    if (state.writer_pending || state.phase == operation_phase::success)
-    {
-        log_message(reshade::log::level::warning, "Some export details are unavailable. Check the output file.");
-        return;
-    }
-    set_failure(state, state.gpu.synchronization_failed
-        ? "GPU commands were interrupted. No LUT was written. Restart the game before baking again."
-        : "The bake was interrupted. No LUT was written. Check available memory and try again.");
+    report_interrupted_bake(state);
 }
 
 bool is_hdr_output(const buffer_snapshot &buffer)
@@ -1658,7 +1687,7 @@ void begin_export(runtime_state &state, lut_baker::export_confirmation confirmat
     auto &request = confirmation.request;
     if (confirmed && !verify_texture_destination(state, request))
     {
-        reject_export(state, "Invalid export settings", texture_destination_changed);
+        reject_export(state, "Invalid export settings", lut_baker::texture_path_missing());
         return;
     }
     if ((confirmed || state.catalog_dirty) && !refresh_catalog(state) && !confirmation.ordered.empty())
@@ -1669,14 +1698,14 @@ void begin_export(runtime_state &state, lut_baker::export_confirmation confirmat
 
     if (!confirmation.matches(state.techniques, state.selected, current_preset_path(state.runtime), state.reload_generation))
     {
-        reject_export(state, "Export could not start", "The preset or technique list changed before the export started. No LUT was written. Check your selection and export again.");
+        reject_export(state, "Export could not start", "The preset, effects or technique selection changed. Review the checked techniques and export again.");
         return;
     }
 
     if (!state.selected.empty() && performance_mode_enabled(state.runtime))
     {
-        reject_export(state, "Performance mode is not supported for grading bakes",
-            "No bake was queued. Performance mode compiles saved parameters as shader constants, so unsaved settings cannot be restored reliably. Turn Performance mode off and let ReShade reload before baking. Identity exports remain available.");
+        reject_export(state, "Turn off Performance Mode to bake techniques",
+            "The baker can't reliably restore unsaved settings in Performance Mode. Turn it off on the Home tab and wait for effects to finish loading. With nothing selected, you can still export.");
         return;
     }
 
@@ -1696,7 +1725,7 @@ void begin_export(runtime_state &state, lut_baker::export_confirmation confirmat
     state.request = std::move(request);
     state.export_pending = true;
     state.phase = operation_phase::queued;
-    state.status = state.requested.empty() ? "Identity bake queued" : "Bake queued";
+    state.status = lut_baker::queued_label(state.request.format, state.requested.empty());
     state.detail = "The bake will start on the next frame.";
     state.feedback.reset();
     state.feedback.warning = state.request_warning;
@@ -1767,7 +1796,7 @@ void report_retired_writers(std::vector<lut_baker::retired_writer> &writers)
     catch (...)
     {
         // A path conversion or log allocation must not discard later results.
-        reshade::log::message(reshade::log::level::warning, "Some export details are unavailable. Check the output file.");
+        reshade::log::message(reshade::log::level::warning, incomplete_report);
     }
 }
 
@@ -1965,7 +1994,7 @@ void on_reloaded_effects(effect_runtime *runtime)
         runtime->enumerate_techniques(nullptr, [&available](effect_runtime *, effect_technique) { available = true; });
         if (!available)
         {
-            fail_recovery(*state, "The effect list was explicitly reloaded/replaced before settings recovery completed. No LUT was written. The old backup was discarded to avoid applying it to different effects; configure the reloaded effects before retrying.");
+            fail_recovery(*state, "ReShade reloaded the effects before the baker could restore your settings. No LUT was written.");
             return;
         }
         restore_settings_when_ready(*state);
@@ -2202,13 +2231,13 @@ void draw_header(const runtime_state &state)
     if (ImGui::CollapsingHeader("How it works and limitations"))
     {
         ImGui::Indent();
-        wrapped_bullet("Bakes the combined color transform of the selected techniques into a single 3D LUT. It runs on an offscreen floating-point target. Disabled techniques are briefly enabled to prepare their resources, then restored before any rendering. The preset is not saved or changed.");
-        wrapped_bullet("Keeps unsaved shader parameters, technique states and order in memory while ReShade compiles. It restores and verifies them before continuing the bake. Performance mode must be off for grading exports.");
+        wrapped_bullet("The baker combines the selected techniques into one 3D LUT using a floating-point color grid. If a selected technique is off, the baker briefly enables it, then turns it off before rendering. It never saves your preset.");
+        wrapped_bullet("Keeps unsaved shader parameters, technique states and order in memory while ReShade compiles. It restores and verifies them before continuing the bake. Turn off Performance Mode before baking techniques.");
         ImGui::PushStyleColor(ImGuiCol_Text, color_warning);
         wrapped_bullet("A 3D LUT maps color to color only. Spatial, temporal, depth-based, random or dithered effects (blur, sharpening, bloom, film grain, vignette...) cannot be captured.");
         ImGui::PopStyleColor();
-        wrapped_bullet("The offscreen target uses the bake's own size and format, with BUFFER_COLOR_SPACE = 0 and no sRGB conversion (SRGBTexture / SRGBWriteEnabled act as linear). Shaders that depend on those can differ from gameplay, especially in HDR.");
-        wrapped_bullet("Other add-ons that hook effect begin/finish events can alter the bake.");
+        wrapped_bullet("Shaders that depend on the game's resolution, buffer format, color space or sRGB conversion can look different in the LUT, especially in HDR.");
+        wrapped_bullet("Other add-ons can change the result if they modify how ReShade runs the selected techniques.");
         wrapped_bullet("With nothing selected, the bake exports an identity LUT (no color change) and validates the GPU round trip.");
         ImGui::Unindent();
     }
@@ -2231,7 +2260,7 @@ void draw_technique_list(runtime_state &state)
     ImGui::SameLine();
     if (ImGui::Button("Clear"))
         state.selected.clear();
-    ImGui::SetItemTooltip("Deselect everything. An empty selection exports an identity LUT.");
+    ImGui::SetItemTooltip("Deselect all techniques, including those hidden by the filter.");
     ImGui::SameLine();
     if (ImGui::Button("Refresh"))
     {
@@ -2301,7 +2330,7 @@ void draw_technique_list(runtime_state &state)
 
             ImGui::TableNextColumn();
             status_dot(entry.enabled ? color_success : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled),
-                entry.enabled ? "Enabled in ReShade" : "Disabled in ReShade (can still be baked)");
+                entry.enabled ? "Enabled in ReShade" : "Disabled in ReShade. You can still select it for the bake.");
 
             if (toggled)
             {
@@ -2316,7 +2345,7 @@ void draw_technique_list(runtime_state &state)
     }
 
     if (state.techniques.empty())
-        ImGui::TextDisabled("No techniques available yet. Reload ReShade effects, then press Refresh.");
+        ImGui::TextDisabled("No techniques available. When effects finish loading, select Refresh. If the list is still empty, check Effect search paths in Settings.");
     else if (shown == 0)
         ImGui::TextDisabled("No technique matches the filter.");
     else
@@ -2559,7 +2588,7 @@ void draw_output_settings(runtime_state &state)
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             {
                 if (unavailable)
-                    ImGui::SetTooltip("Square tiles only supports sizes 16 and 64. Choose one of those, or switch to Horizontal strip.");
+                    ImGui::SetTooltip(u8"For Square tiles, choose 16\u00B3 or 64\u00B3. For other sizes, use Horizontal strip.");
                 else if (is_png && size == 128)
                     ImGui::SetTooltip("%s\nThe horizontal strip is 16384 pixels wide. The reader must support that width.", tips[tip_index]);
                 else
@@ -2616,7 +2645,7 @@ void draw_output_settings(runtime_state &state)
             "On: those values are clamped, and the result reports the original range and how many were clipped.");
 
         skip_field_label();
-        disabled_wrapped(is_png ? "Use a PNG-compatible reader with matching layout, size and bit depth." : "Verify the result in-game.");
+        disabled_wrapped(is_png ? "Use a PNG-compatible reader with matching layout, size and bit depth." : "Grade over Neutral in Rise, or the look won't match in the game.");
     }
 
     std::string settings_error;
@@ -2644,8 +2673,8 @@ void draw_output_settings(runtime_state &state)
             else
                 ImGui::TextDisabled(is_wilds ? "%llu bake samples" : "%llu RGB samples", static_cast<unsigned long long>(estimate.samples));
             skip_field_label();
-            ImGui::TextDisabled("File budget: %.1f MiB", static_cast<double>(estimate.file_bytes) / (1024 * 1024));
-            ImGui::SetItemTooltip("A conservative file budget, not the exact file size. Free space is checked before baking and again before writing, plus a 16 MiB reserve.");
+            ImGui::TextDisabled("File size: up to %.1f MiB", static_cast<double>(estimate.file_bytes) / (1024 * 1024));
+            ImGui::SetItemTooltip("The baker checks for this much free space, plus 16 MiB, before baking and again before saving.");
         }
     }
 
@@ -2674,8 +2703,8 @@ void draw_output_settings(runtime_state &state)
         ImGui::Checkbox(is_wilds ? "Save to Wilds Rehydrated" : "Save to Rise Rehydrated",
             is_wilds ? &state.install_wilds_lut : &state.install_rise_lut);
         ImGui::SetItemTooltip("%s", is_wilds
-            ? "Save to the mod's custom LUT folder. In Wilds Rehydrated, refresh the list and select the file to apply it."
-            : "Save to the mod's custom LUT folder. In Rise Rehydrated, refresh the list and select the file to apply it.");
+            ? "Save to the mod's custom LUT folder. In Wilds Rehydrated, press Refresh custom LUTs and select the file as the Replacement LUT."
+            : "Save to the mod's custom LUT folder. In Rise Rehydrated, press Refresh custom LUTs and select the file as the Replacement LUT.");
     }
 
     // Texture folders were checked when the list was resolved. Avoid polling them every frame.
@@ -2711,9 +2740,10 @@ void queue_export_from_overlay(runtime_state &state)
         std::error_code file_error;
         const char *const game = request.format == lut_baker::output_format::rise_tex ? "Rise" : "Wilds";
         if (!verify_texture_destination(state, request))
-            error = texture_destination_changed;
+            error = lut_baker::texture_path_missing();
         else if (request.save_to_rehydrated && !lut_baker::has_rehydrated(request.format, state.rehydrated.game_directory))
-            error = std::string(game) + " Rehydrated is no longer detected. Choose the normal output folder or reinstall the mod.";
+            error = std::string("The baker can no longer find ") + game + " Rehydrated. Turn off Save to " +
+                game + " Rehydrated to export to LUT_Bakes.";
         else if (request.save_to_rehydrated && !lut_baker::valid_rehydrated_filename(request.filename, request.format))
             error = std::string(game) + " Rehydrated cannot list that file name. Start it with a letter, digit or underscore. Use only English letters, digits, spaces, underscores, periods and hyphens.";
         else
@@ -2830,7 +2860,7 @@ void draw_progress(runtime_state &state)
     }
     if (!state.export_pending && state.settings_backup.pending() && !state.submission_pending)
     {
-        ImGui::TextWrapped("Exports are locked until your settings are confirmed. Once effects finish loading, select Check settings. If the check fails, use Reload on the Home tab. Reloading can discard unsaved changes.");
+        ImGui::TextWrapped("Exports are locked. When effects finish loading, select Check settings. If the check fails, note any unsaved changes before using Reload on the Home tab. Reload can discard them.");
         if (ImGui::Button("Check settings"))
             verify_pending_settings(state);
         ImGui::SetItemTooltip("Unlocks exports only if the preset, shader parameters, technique states and order still match the backup.");
@@ -2901,14 +2931,14 @@ void draw_result(runtime_state &state)
             if (state.feedback.last_format == lut_baker::output_format::wilds_tex)
                 metric_row("File check", "Read back and verified");
             if (state.feedback.last_technique_count == 0)
-                metric_row("Techniques", "none (identity)");
+                metric_row("Techniques", "%s", lut_baker::empty_selection_label(state.feedback.last_format));
             else
                 metric_row("Techniques", "%zu", state.feedback.last_technique_count);
             metric_row("Time", "%.3f s", state.feedback.last_duration_seconds);
             ImGui::EndTable();
         }
-        if (state.request.textures)
-            ImGui::TextWrapped("Reload effects in ReShade to load it.");
+        if (state.feedback.reload_hint)
+            ImGui::TextWrapped("%s", state.feedback.reload_hint);
     }
 
     if (!state.recovery_warning.empty())
@@ -2943,7 +2973,7 @@ void draw_result(runtime_state &state)
                 {
                     const auto &metrics = state.feedback.quantized_metrics;
                     metric_row("Source RGB range", "[%.9g, %.9g]", metrics.source_minimum, metrics.source_maximum);
-                    metric_row("Clipped values / samples", "%zu / %zu", metrics.clipped_components, metrics.clipped_samples);
+                    metric_row("Clipped channels / affected samples", "%zu / %zu", metrics.clipped_components, metrics.clipped_samples);
                     const unsigned int bits = state.feedback.last_format == lut_baker::output_format::png ? static_cast<unsigned int>(state.feedback.last_png_depth) : 8u;
                     const std::string label = std::to_string(bits) + "-bit quantization error (max / mean / RMS)";
                     metric_row(label.c_str(),"%.9g / %.9g / %.9g",

@@ -117,7 +117,7 @@ bool matches_wilds_lattice(const std::vector<float4> &samples, const bool fp16) 
 
 wilds_export_status export_wilds(const std::filesystem::path &destination, const std::uint32_t bake_size,
     const std::vector<float4> &samples, const bool identity, const bool overwrite,
-    wilds_export_progress &progress, std::string &error, const bool fp16)
+    wilds_export_progress &progress, std::string &error, const bool fp16, const std::size_t technique_count)
 {
     if (bake_size != wilds_bake_size || samples.size() != static_cast<std::size_t>(wilds_bake_size) * wilds_bake_size * wilds_bake_size)
     {
@@ -140,7 +140,7 @@ wilds_export_status export_wilds(const std::filesystem::path &destination, const
         const auto &sample = samples[i];
         if (!std::isfinite(sample.r) || !std::isfinite(sample.g) || !std::isfinite(sample.b))
         {
-            error = "The grading produced invalid colors (NaN or infinity). No LUT was written. Check the selected grading techniques and try again.";
+            error = non_finite_grading_error(technique_count);
             return wilds_export_status::error;
         }
         if (!identity)
